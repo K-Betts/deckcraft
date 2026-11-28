@@ -140,8 +140,8 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.horizontal(|ui| {
         label(ui, "Unit");
         craft_ui::ComboBox::from_id_salt("gr-unit").selected_text(unit_name(unit)).width(620.0).height(420.0).show_ui(ui, |ui| {
-            for i in 0..course.units.len() {
-                let has = !course.units[i].objectives.is_empty();
+            for (i, u) in course.units.iter().enumerate() {
+                let has = !u.objectives.is_empty();
                 if ui.add_enabled(has, egui::Button::selectable(unit == i, unit_name(i))).clicked() {
                     unit = i;
                 }
