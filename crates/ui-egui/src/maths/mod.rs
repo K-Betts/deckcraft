@@ -44,6 +44,8 @@ mod get_ready_tests;
 #[cfg(test)]
 mod packs_tests;
 #[cfg(test)]
+mod practice_tests;
+#[cfg(test)]
 mod ribbon_fold_tests;
 #[cfg(test)]
 mod teacher_tests;

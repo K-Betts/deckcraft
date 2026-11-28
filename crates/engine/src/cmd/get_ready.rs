@@ -354,7 +354,7 @@ pub(super) fn edit_runs(s: &mut Session, id: u64, f: impl Fn(&mut deckcraft_mode
     })
 }
 
-struct Card {
+pub(super) struct Card {
     badge: u64,
     expand: u64,
     #[allow(dead_code)]
@@ -364,7 +364,15 @@ struct Card {
 /// One question card in `rect`: number badge and heading, an Expand button, the question, its
 /// figure, and the answer (which appears on click). `k` scales text and figure: 1 for a quarter
 /// of the slide, 2 for a whole slide.
-fn draw_card(s: &mut Session, q: &questions::Question, i: usize, rect: [f64; 4], k: f64, heading: Option<&str>, expand: bool) -> Result<Card> {
+pub(super) fn draw_card(
+    s: &mut Session,
+    q: &questions::Question,
+    i: usize,
+    rect: [f64; 4],
+    k: f64,
+    heading: Option<&str>,
+    expand: bool,
+) -> Result<Card> {
     let [cx, cy, card_w, card_h] = rect;
     let kc = k.min(1.4);
     let accents = ["#E8735F", "#4FA37A", "#4A7BD0", "#8A62C9"];
@@ -377,7 +385,20 @@ fn draw_card(s: &mut Session, q: &questions::Question, i: usize, rect: [f64; 4],
     s.execute("shape.rename", &json!({"id": card, "name": name("card")}))?;
     let badge = draw_shape(s, "ellipse", [cx + pad, cy + pad, tab, tab], Some(accent), None)?;
     s.execute("shape.rename", &json!({"id": badge, "name": name("number")}))?;
-    set_shape_text(s, badge, &(i + 1).to_string(), 18.0 * kc, "#FFFFFF", true)?;
+    // Two digits (a practice slide's 10th question on) fit the badge on one line.
+    let digits = if i + 1 >= 10 { 0.62 } else { 1.0 };
+    set_shape_text(s, badge, &(i + 1).to_string(), 18.0 * kc * digits, "#FFFFFF", true)?;
+    s.edit(|doc, sel| {
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("slide.getReady", "no slide"))?;
+        for sh in list.iter_mut().filter(|sh| u64::from(sh.id.0) == badge) {
+            if let Some(t) = sh.text.as_mut() {
+                t.body.wrap = Some(false);
+                t.body.inset_l = Some(0.0);
+                t.body.inset_r = Some(0.0);
+            }
+        }
+        Ok(())
+    })?;
     if let Some(h) = heading {
         let id = rich_text_box(s, h, [cx + pad + tab + 6.0, cy + pad, card_w * 0.5, tab], 15.0 * kc, accent)?;
         s.execute("shape.rename", &json!({"id": id, "name": name("heading")}))?;

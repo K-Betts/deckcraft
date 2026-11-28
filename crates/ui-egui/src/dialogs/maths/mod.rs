@@ -6,6 +6,7 @@ mod equation;
 pub(crate) mod exam_library;
 mod exam_question;
 mod get_ready;
+mod practice;
 mod taught;
 
 use egui::{Color32, Ui, vec2};
@@ -70,6 +71,7 @@ pub(super) fn title(id: &str) -> Option<&'static str> {
         "getReady" => "Get Ready Starter",
         "examQuestion" => "Exam Question",
         "examLibrary" => "Question Library",
+        "practice" => "Practice Questions",
         "chooseSkill" => "Choose a Skill",
         "questionBank" => "Manage Questions",
         "update" => "Update DeckCraft",
@@ -90,6 +92,7 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> Option<bo
         "getReady" => get_ready::get_ready_dialog(app, ui, d),
         "examQuestion" => exam_question::exam_question_dialog(app, ui, d),
         "examLibrary" => exam_library::dialog(app, ui, d),
+        "practice" => practice::practice_dialog(app, ui, d),
         "chooseSkill" => get_ready::choose_skill_dialog(app, ui, d),
         "questionBank" => get_ready::question_bank_dialog(app, ui, d),
         "update" => crate::maths::update_ui::dialog(app, ui),

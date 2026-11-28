@@ -130,7 +130,7 @@
     "b / (a + b) * (a + b) == b"
    ],
    "text": "The ratio of boys to girls in a class is [[a]] : [[b]]. What fraction of the class are girls?",
-   "answer": "[[b / (a + b)|frac]]"
+   "answer": "$[[b / (a + b)|frac]]$"
   },
   {
    "id": "y8au1-s01-l4",
@@ -174,7 +174,7 @@
     "b / (a + b) * (a + b) == b"
    ],
    "text": "In a bag, for every [[a]] red sweets there are [[b]] green sweets. Ali says 'the fraction of sweets that are green is [[b]]/[[a]]'. (a) Explain his mistake. (b) What fraction are green? (2 marks)",
-   "answer": "(a) The fraction is out of all the sweets, [[a + b]], not just the red ones  (b) [[b / (a + b)|frac]]"
+   "answer": "(a) The fraction is out of all the sweets, [[a + b]], not just the red ones  (b) $[[b / (a + b)|frac]]$"
   },
   {
    "id": "y8au1-s02-l1",
@@ -463,7 +463,7 @@
     "a / (a + b) * (a + b) == a"
    ],
    "text": "The ratio of cats to dogs at a vet is [[a]] : [[b]]. What fraction of the animals are cats?",
-   "answer": "[[a / (a + b)|frac]]"
+   "answer": "$[[a / (a + b)|frac]]$"
   },
   {
    "id": "y8au1-s03-l2",
@@ -508,7 +508,7 @@
    "check": [
     "a / (a + b) * (a + b) == a"
    ],
-   "text": "[[a / (a + b)|frac]] of a class are boys and the rest are girls. Write the ratio of boys to girls.",
+   "text": "$[[a / (a + b)|frac]]$ of a class are boys and the rest are girls. Write the ratio of boys to girls.",
    "answer": "[[a]] : [[b]]"
   },
   {

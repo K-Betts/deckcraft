@@ -1121,7 +1121,7 @@
     "g > 0"
    ],
    "text": "Simplify $\\frac{[[a]]x}{y^2} \\times \\frac{y^3}{[[b]]x^2}$ and find its value when $x = [[k]]$ and $y = [[m]]$. (3 marks)",
-   "answer": "$\\frac{[[a / g]]y}{[[b / g]]x}$; value [[a * m / (b * k)|frac]]"
+   "answer": "$\\frac{[[a / g]]y}{[[b / g]]x}$; value $[[a * m / (b * k)|frac]]$"
   },
   {
    "id": "y10hau6-s05-l1",

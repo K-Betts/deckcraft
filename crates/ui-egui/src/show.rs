@@ -14,6 +14,7 @@ use crate::theme;
 
 mod keys;
 mod media;
+mod practice;
 mod presenter;
 mod render;
 mod steps;
@@ -124,6 +125,8 @@ pub struct Show {
     /// visible frame. `run_logic` does not refresh `InputState::time`, so this lets a hidden show
     /// keep playing from wall time without a draw.
     hidden_anchor: Option<(f64, web_time::Instant)>,
+    /// Where the practice slide's New questions bar was drawn last frame: clicks there are its own.
+    practice_bar: Option<Rect>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -281,6 +284,7 @@ impl Show {
             media_clock: None,
             media_cues: vec![],
             hidden_anchor: None,
+            practice_bar: None,
         }
     }
 
