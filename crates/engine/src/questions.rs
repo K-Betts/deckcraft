@@ -19,6 +19,7 @@ pub const STARTER_FILES: &[&str] = &[
     include_str!("../../../assets/questions/y7-autumn-b5-four-operations.json"),
     include_str!("../../../assets/questions/y7-autumn-b6-averages-range.json"),
     include_str!("../../../assets/questions/y7-autumn-b7-rounding-estimation.json"),
+    include_str!("../../../assets/questions/y7-autumn-b8-solving-equations.json"),
     include_str!("../../../assets/questions/y7-spring-b2-fractions-decimals-percentages.json"),
     include_str!("../../../assets/questions/y7-spring-b4-fractions-percentages-of-amounts.json"),
     include_str!("../../../assets/questions/y7-summer-b3-add-subtract-fractions.json"),
