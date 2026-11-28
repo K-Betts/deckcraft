@@ -1241,19 +1241,12 @@ impl FontDb {
 
     /// Is `family` available (loaded, or installed on the system)?
     pub fn has_family(&self, family: &str) -> bool {
-        self.is_loaded(family) || self.is_installed(family)
-    }
-
-    /// Is `family` in the system's font catalogue?
-    #[cfg(not(target_arch = "wasm32"))]
-    fn is_installed(&self, family: &str) -> bool {
-        self.read_catalog().iter().any(|c| c.family.eq_ignore_ascii_case(family))
-    }
-
-    /// The browser has no system catalogue: only loaded fonts count there.
-    #[cfg(target_arch = "wasm32")]
-    fn is_installed(&self, _family: &str) -> bool {
-        false
+        #[cfg(not(target_arch = "wasm32"))]
+        let installed = || self.read_catalog().iter().any(|c| c.family.eq_ignore_ascii_case(family));
+        // A browser has no system fonts to search.
+        #[cfg(target_arch = "wasm32")]
+        let installed = || false;
+        self.is_loaded(family) || installed()
     }
 
     pub(crate) fn is_loaded(&self, family: &str) -> bool {
