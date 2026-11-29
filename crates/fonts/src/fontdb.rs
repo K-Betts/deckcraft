@@ -23,6 +23,11 @@ pub const LAST_RESORT_FAMILY: &str = "Ubuntu";
 /// empty without `CRAFT_FONTS_DIR`), then the last-resort face.
 pub fn bundled() -> Vec<&'static [u8]> {
     let mut v: Vec<&'static [u8]> = crate::CRAFT_FONTS.iter().map(|f| f.bytes).collect();
+    // The browser has no installed maths font, so its equations (and the maths-italic letters
+    // 𝑥, 𝑦 in them) would be boxes. STIX Two Math (OFL-1.1, see fonts/OFL-STIXTwoMath.txt) is
+    // embedded in the web build only; the Mac and Windows apps use the installed one.
+    #[cfg(target_arch = "wasm32")]
+    v.push(&include_bytes!("../fonts/STIXTwoMath-Regular.otf")[..]);
     v.push(epaint_default_fonts::UBUNTU_LIGHT);
     v
 }
