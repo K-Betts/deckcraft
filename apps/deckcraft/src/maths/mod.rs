@@ -15,9 +15,9 @@ pub fn services() -> MathsServices {
         pick_folder: Some(Box::new(|_: &str| rfd::FileDialog::new().pick_folder().map(|p| p.to_string_lossy().to_string()))),
         // Constructing the backend reads no keychain and opens no connection; that waits for
         // Preferences ▸ Use Google Drive and the Sign in button.
-        updates: super::config_dir()
+        updates: crate::app_dirs::config_dir()
             .map(|d| Box::new(update::backend(d.join("updates"))) as Box<dyn deckcraft_ui_egui::maths::update_ui::UpdateBackend>),
-        drive: super::config_dir()
+        drive: crate::app_dirs::config_dir()
             .map(|d| Box::new(drive::backend(d.join("drive-cache"))) as Box<dyn deckcraft_ui_egui::maths::drive_ui::DriveBackend>),
     }
 }

@@ -228,6 +228,7 @@ impl SlideApp {
             "app.about" => self.dialog = Some(dialogs::Dialog::new("about")),
             // The maths edition updates from its own releases (`maths::update_ui`), never upstream's.
             "app.checkUpdates" => {
+                // Nightly is updated by ArtCraft Launcher; its stable updater must stay idle.
                 #[cfg(not(target_arch = "wasm32"))]
                 return self.check_updates_now();
                 #[cfg(target_arch = "wasm32")]
