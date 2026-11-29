@@ -270,7 +270,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    fn allows(&self, q: &Question) -> bool {
+    pub(crate) fn allows(&self, q: &Question) -> bool {
         self.topic.as_ref().is_none_or(|t| q.topic.eq_ignore_ascii_case(t))
             && self.difficulty.is_none_or(|d| q.difficulty == d)
             && self.skill.as_deref().is_none_or(|k| q.skill_key() == k)
@@ -733,6 +733,24 @@ mod tests {
                 let q = t.instantiate(seed).unwrap_or_else(|e| panic!("{} seed {seed}: {e}", t.id));
                 assert!(!q.text.contains("[[") && !q.answer.contains("[["), "{} seed {seed}", t.id);
                 assert!(q.text.chars().count() <= 600, "{} seed {seed}: too long", t.id);
+            }
+        }
+    }
+
+    /// A fraction made by `|frac` outside `$…$` showed on the slide as `\frac{1}{3}`.
+    #[test]
+    fn no_built_in_question_or_answer_shows_raw_latex() {
+        let bank = starter().unwrap();
+        for t in &bank.templates {
+            for seed in 0..20u64 {
+                let q = t.instantiate(seed).unwrap_or_else(|e| panic!("{} seed {seed}: {e}", t.id));
+                for text in [&q.text, &q.answer] {
+                    for seg in crate::latex::segments(text) {
+                        if let crate::latex::Segment::Text(plain) = seg {
+                            assert!(!plain.contains("\\frac"), "{} seed {seed}: {text}", t.id);
+                        }
+                    }
+                }
             }
         }
     }

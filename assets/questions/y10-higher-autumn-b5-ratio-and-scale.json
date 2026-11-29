@@ -554,7 +554,7 @@
     "a / (a + b) * (a + b) == a"
    ],
    "text": "The ratio of cats to dogs at a vet is [[a]] : [[b]]. What fraction of the animals are cats?",
-   "answer": "[[a / (a + b)|frac]]"
+   "answer": "$[[a / (a + b)|frac]]$"
   },
   {
    "id": "y10hau5-s03-l2",
@@ -600,7 +600,7 @@
    "check": [
     "a / (a + b) * (a + b) == a"
    ],
-   "text": "[[a / (a + b)|frac]] of a class are boys and the rest are girls. Write the ratio of boys to girls.",
+   "text": "$[[a / (a + b)|frac]]$ of a class are boys and the rest are girls. Write the ratio of boys to girls.",
    "answer": "[[a]] : [[b]]"
   },
   {

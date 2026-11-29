@@ -2,6 +2,7 @@ use super::keys::{handle_keys, keyboard};
 use super::media::{
     Pick, Under, gif_hit, media_bar_target, media_hit, on_screen, pointer_on_media_bar, run_media_cues, shapes_under_pointer, show_media,
 };
+use super::practice;
 use super::presenter::{PresenterTimer, format_elapsed, presenter_window};
 use super::render::{below_playing_video, fit, part_textures, quad_mesh, render_frame, render_overlay, render_threads, start_prefetch};
 use super::steps::step_line_under_pointer;
@@ -130,6 +131,8 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     let srect = fit(avail, &doc);
     let pointer = ctx.input(|i| i.pointer.interact_pos());
     let (teacher_blocks, teacher_wheel) = teacher::pointer(app, &mut show, pointer);
+    // The practice slide's bar takes its own clicks, like Teacher Mode's palette.
+    let teacher_blocks = teacher_blocks || practice::wants_pointer(&show, pointer);
     show.expire_goto(now);
     // The clock of the triggered animations runs before anything reacts to the pointer.
     show.tick_triggers(&doc, now);
@@ -142,6 +145,7 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     draw_slide(app, ui, &mut show, &f, &painter);
     draw_pen_and_hints(ui, &mut show, &f, &painter, pointing);
     teacher::overlay(app, &mut show, ui, full, srect, now, &doc, &mut out.keep);
+    practice::bar(app, &mut show, ui, srect, now, &doc);
     draw_bars(ui, &mut show, &f, &painter, &mut out);
     draw_extras(&mut show, &f, &painter, &mut out);
     if out.keep

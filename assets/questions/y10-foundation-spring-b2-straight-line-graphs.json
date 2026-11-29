@@ -740,7 +740,7 @@
     "x2 > x1"
    ],
    "text": "Work out the gradient of the line through ([[x1]], [[y1]]) and ([[x2]], [[y2]]).",
-   "answer": "[[(y2 - y1) / (x2 - x1)|frac]]"
+   "answer": "$[[(y2 - y1) / (x2 - x1)|frac]]$"
   },
   {
    "id": "y10fsp2-s03-l3",
@@ -1301,7 +1301,7 @@
     "m > 0"
    ],
    "text": "A line has gradient [[m]] and passes through ([[a]], [[b]]). Find its equation and the point where it crosses the $x$-axis. (3 marks)",
-   "answer": "$y = [[m|coef]]x[[b - m * a|signed]]$; crosses at ([[(m * a - b) / m|frac]], 0)"
+   "answer": "$y = [[m|coef]]x[[b - m * a|signed]]$; crosses at ($[[(m * a - b) / m|frac]]$, 0)"
   },
   {
    "id": "y10fsp2-s06-l1",

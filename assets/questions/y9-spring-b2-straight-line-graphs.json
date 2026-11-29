@@ -349,7 +349,7 @@
     "x2 > x1"
    ],
    "text": "Work out the gradient of the line through ([[x1]], [[y1]]) and ([[x2]], [[y2]]).",
-   "answer": "[[(y2 - y1) / (x2 - x1)|frac]]"
+   "answer": "$[[(y2 - y1) / (x2 - x1)|frac]]$"
   },
   {
    "id": "y9sp2-s02-l3",
@@ -493,7 +493,7 @@
     "m > 0"
    ],
    "text": "Write down the $y$-intercept and the gradient of $y = [[m|coef]]x[[c|signed]]$. Where does it cross the $x$-axis?",
-   "answer": "$y$-intercept (0, [[c]]); gradient [[m]]; $x$-intercept ([[-c / m|frac]], 0)"
+   "answer": "$y$-intercept (0, [[c]]); gradient [[m]]; $x$-intercept ($[[-c / m|frac]]$, 0)"
   },
   {
    "id": "y9sp2-s03-l2",

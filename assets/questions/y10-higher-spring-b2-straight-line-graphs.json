@@ -1233,7 +1233,7 @@
     "m > 0"
    ],
    "text": "A line has gradient [[m]] and passes through ([[a]], [[b]]). Find its equation and the point where it crosses the $x$-axis. (3 marks)",
-   "answer": "$y = [[m|coef]]x[[b - m * a|signed]]$; crosses at ([[(m * a - b) / m|frac]], 0)"
+   "answer": "$y = [[m|coef]]x[[b - m * a|signed]]$; crosses at ($[[(m * a - b) / m|frac]]$, 0)"
   },
   {
    "id": "y10hsp2-s06-l1",
@@ -2048,7 +2048,7 @@
     "a > 0"
    ],
    "text": "Show on a sketch the region where $y \\leq 2x + [[c]]$, $y \\geq [[b]]$ and $x \\leq [[a]]$. Give the coordinates of the corners of the region. (4 marks)",
-   "answer": "Corners: ([[(b - c) / 2|frac]], [[b]]), ([[a]], [[b]]), ([[a]], [[2 * a + c]])"
+   "answer": "Corners: ($[[(b - c) / 2|frac]]$, [[b]]), ([[a]], [[b]]), ([[a]], [[2 * a + c]])"
   },
   {
    "id": "y10hsp2-s09-l1",
