@@ -16,12 +16,16 @@ use crate::{TextLayout, equation, math};
 /// With `letters_available` false (no font on this system has the maths-italic letters, as in the
 /// browser) the letters stay plain and the second value says they should be set in italic.
 pub(crate) fn stand_in_text(text: &str, omml: &str, letters_available: bool) -> (String, bool) {
-    let word = text.chars().collect::<Vec<_>>().windows(3).any(|w| w.iter().all(char::is_ascii_alphabetic));
+    // The equation's text already has maths-italic letters (𝑥) in it: without a font for them
+    // they go back to ordinary letters first.
+    let plain: String = text.chars().map(equation::plain_ascii).collect();
+    let word = plain.chars().collect::<Vec<_>>().windows(3).any(|w| w.iter().all(char::is_ascii_alphabetic));
     if word || omml.contains("<m:sty") {
-        return (text.to_string(), false);
+        return (if letters_available { text.to_string() } else { plain }, false);
     }
     if !letters_available {
-        return (text.to_string(), text.chars().any(|c| c.is_ascii_alphabetic()));
+        let italic = plain.chars().any(|c| c.is_ascii_alphabetic());
+        return (plain, italic);
     }
     (text.chars().map(|c| if c.is_ascii_alphabetic() { equation::math_italic(c) } else { c }).collect(), false)
 }
@@ -131,5 +135,12 @@ mod stand_in_tests {
         assert_eq!(stand_in_text("x", "<m:r/>", true), ("\u{1D465}".to_string(), false));
         // Words (three letters in a row) are plain text either way.
         assert_eq!(stand_in_text("sin", "<m:r/>", false), ("sin".to_string(), false));
+    }
+
+    #[test]
+    fn an_equation_already_in_maths_italic_falls_back_to_plain_letters() {
+        // The practice card's equation text is `to_plain` output, which holds 𝑥: a browser shows x.
+        assert_eq!(stand_in_text("5\u{1D465} + 7 = 47", "<m:r/>", false), ("5x + 7 = 47".to_string(), true));
+        assert_eq!(stand_in_text("\u{1D465}", "<m:r/>", true), ("\u{1D465}".to_string(), false));
     }
 }

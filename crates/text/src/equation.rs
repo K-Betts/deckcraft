@@ -621,7 +621,7 @@ pub fn math_italic(c: char) -> char {
     }
 }
 
-fn plain_ascii(c: char) -> char {
+pub(crate) fn plain_ascii(c: char) -> char {
     match c {
         'ℎ' => 'h',
         '\u{1D44E}'..='\u{1D467}' => char::from_u32('a' as u32 + (c as u32 - 0x1D44E)).unwrap_or(c),
