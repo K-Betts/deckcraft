@@ -64,7 +64,7 @@ families excluded by `crates/fonts/build.rs`:
 | Families | Licence | Notes |
 |---|---|---|
 | Inter | OFL-1.1 | Default theme font |
-| STIX Two Math (web build only: `crates/fonts/fonts/`, licence in `OFL-STIXTwoMath.txt`) | The STIX Fonts Project | https://github.com/stipub/stixfonts | OFL-1.1 | Equations in the browser (𝑥, 𝑦 maths-italic letters) |
+| `crates/fonts/fonts/STIXTwoMath-Regular.otf` (STIX Two Math; web build only, licence in `crates/fonts/fonts/OFL-STIXTwoMath.txt`) | The STIX Fonts Project | https://github.com/stipub/stixfonts | OFL-1.1 | Equations in the browser (𝑥, 𝑦 maths-italic letters) |
 | Carlito, Caladea | OFL-1.1 | Metric-compatible stand-ins for documents that ask for Calibri / Cambria |
 | Liberation Sans, Serif, Mono | OFL-1.1 | Metric-compatible stand-ins for Arial, Times New Roman, Courier New |
 | Montserrat, Lato, Open Sans, Roboto, Merriweather, Playfair Display, Poppins, Nunito Sans | OFL-1.1 | Theme fonts |
