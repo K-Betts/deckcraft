@@ -443,3 +443,11 @@ fn disabling_system_fallback_gates_automatic_family_loads() {
     db.set_system_fallback(false);
     assert!(!db.system_fallback_enabled());
 }
+
+#[test]
+fn the_embedded_stix_maths_font_has_the_maths_italic_letters() {
+    // The web build embeds this file (see `bundled`); the letters of equations (𝑥, 𝑦) must be in it.
+    let db = FontDb::with_font_dirs(vec![]);
+    assert!(db.add_font(include_bytes!("../fonts/STIXTwoMath-Regular.otf").to_vec()) > 0);
+    assert_ne!(db.face("STIX Two Math", "Regular").glyph_for('\u{1D465}'), 0);
+}
