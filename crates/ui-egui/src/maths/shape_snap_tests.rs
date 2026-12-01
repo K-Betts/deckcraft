@@ -295,3 +295,14 @@ fn scribble_is_left_alone() {
     let pts: Vec<Pos2> = (0..150).map(|i| pos2(200.0 + jitter(i, 30.0) * 80.0, 200.0 + jitter(i + 500, 30.0) * 80.0)).collect();
     assert_eq!(recognise(&pts), None);
 }
+
+#[test]
+fn minimum_size_grows_with_ink_scale() {
+    use super::shape_snap::recognise_scaled;
+    let line = along(&[pos2(100.0, 100.0), pos2(170.0, 100.0)], 3.0, 0.2, 31.0);
+    assert!(recognise_scaled(&line, 1.0).is_some(), "a 70pt line snaps at the reference size");
+    assert_eq!(recognise_scaled(&line, 2.0), None, "the same 70pt mark is small on a board twice as tall");
+    assert_eq!(recognise_scaled(&line, f32::NAN).is_some(), true, "a bad scale falls back to 1");
+    let huge = [pos2(0.0, 0.0), pos2(1e30, 0.0), pos2(1e30, 1e30), pos2(0.0, 1e30), pos2(0.0, 0.0)];
+    let _ = recognise(&huge);
+}

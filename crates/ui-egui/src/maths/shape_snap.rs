@@ -44,6 +44,14 @@ const RECT_AXIS_DEG: f32 = 15.0;
 
 /// Decide what, if anything, a finished freehand stroke was meant to be.
 pub fn recognise(points: &[Pos2]) -> Option<Snap> {
+    recognise_scaled(points, 1.0)
+}
+
+/// As [`recognise`], for ink drawn `scale` times bigger than at the 810pt reference height, so the
+/// minimum size grows with it (a small scribble on a big board is not a shape).
+pub fn recognise_scaled(points: &[Pos2], scale: f32) -> Option<Snap> {
+    let scale = if scale.is_finite() { scale.clamp(0.25, 6.0) } else { 1.0 };
+    let min_size = MIN_SIZE * scale;
     let pts = dedupe(points);
     if pts.len() < MIN_POINTS {
         return None;
@@ -51,14 +59,14 @@ pub fn recognise(points: &[Pos2]) -> Option<Snap> {
     let length = path_length(&pts);
     let (min, max) = bounds(&pts);
     let diag = (max - min).length();
-    if length < MIN_SIZE || diag < MIN_SIZE {
+    if !length.is_finite() || !diag.is_finite() || length < min_size || diag < min_size {
         return None;
     }
     let rs = resample(&pts, length, SAMPLES);
     let (first, last) = (*rs.first()?, *rs.last()?);
     let gap = (last - first).length();
 
-    if let Some(line) = as_line(&rs, length) {
+    if let Some(line) = as_line(&rs, length, min_size) {
         return Some(line);
     }
     // Everything else is a closed outline.
@@ -75,10 +83,10 @@ pub fn recognise(points: &[Pos2]) -> Option<Snap> {
     as_polygon(&rs, length, diag)
 }
 
-fn as_line(rs: &[Pos2], length: f32) -> Option<Snap> {
+fn as_line(rs: &[Pos2], length: f32, min_size: f32) -> Option<Snap> {
     let (a, b) = (*rs.first()?, *rs.last()?);
     let chord = (b - a).length();
-    if chord < MIN_SIZE || chord / length < LINE_STRAIGHTNESS {
+    if chord < min_size || chord / length < LINE_STRAIGHTNESS {
         return None;
     }
     let dir = (b - a) / chord;

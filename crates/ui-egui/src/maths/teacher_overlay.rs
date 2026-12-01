@@ -287,6 +287,12 @@ enum Draft {
 pub const SNAP_DWELL_SECS: f64 = 0.5;
 const SNAP_STILL_RADIUS: f32 = 3.0;
 
+/// How far the pen may wobble and still count as held still. Finger jitter is physical, so this
+/// grows on big boards but never shrinks.
+pub fn still_radius(ink_scale: f32) -> f32 {
+    SNAP_STILL_RADIUS * if ink_scale.is_finite() { ink_scale.max(1.0) } else { 1.0 }
+}
+
 /// Tracks a pen stroke held still: where the pen rested, since when, and the tidied shape if it snapped.
 struct Dwell {
     anchor: Pos2,
@@ -714,6 +720,10 @@ impl TeacherOverlay {
         if grabbed {
             self.draft = None;
         }
+        // A held-still snap belongs to a pen stroke in progress and to nothing else.
+        if !matches!(self.draft, Some(Draft::Stroke(_))) {
+            self.dwell = None;
+        }
         if palm.is_none() && !grabbed {
             self.pointer_tools(&ctx, &resp, full, hover, origin);
         }
@@ -880,7 +890,7 @@ impl TeacherOverlay {
     /// moves again (then the freehand stroke carries on) or lifts (then it is kept).
     fn update_dwell(&mut self, ctx: &egui::Context, at: Option<Pos2>, now: f64) {
         let (Some(dwell), Some(p)) = (self.dwell.as_mut(), at) else { return };
-        if p.distance(dwell.anchor) > SNAP_STILL_RADIUS {
+        if p.distance(dwell.anchor) > still_radius(self.ink_scale) {
             *dwell = Dwell { anchor: p, since: now, tried: false, snapped: None };
         }
         if dwell.snapped.is_some() || dwell.tried {
@@ -894,7 +904,7 @@ impl TeacherOverlay {
         }
         dwell.tried = true;
         if let Some(Draft::Stroke(s)) = &self.draft
-            && let Some(snap) = crate::maths::shape_snap::recognise(&s.points)
+            && let Some(snap) = crate::maths::shape_snap::recognise_scaled(&s.points, self.ink_scale)
         {
             dwell.snapped = Some(snapped_draft(s, snap));
             ctx.request_repaint();

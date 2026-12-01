@@ -1056,3 +1056,25 @@ fn a_snapped_triangle_is_one_closed_stroke() {
     assert_eq!(pts.first(), pts.last(), "closed");
     assert!(pts.len() > 20, "edges are filled in so painting keeps the corners sharp");
 }
+
+#[test]
+fn a_stale_snap_never_paints_over_a_later_shape_draft() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 45);
+    assert!(overlay(&mut h).is_snapped_for_test());
+    // The tool changes mid-stroke (a keyboard shortcut): the draft goes and the snap must go with it.
+    overlay(&mut h).set_tool(Tool::Shape);
+    h.run_steps(2);
+    assert!(!overlay(&mut h).is_snapped_for_test());
+}
+
+#[test]
+fn the_still_radius_grows_on_big_boards_but_never_shrinks() {
+    use crate::maths::teacher_overlay::still_radius;
+    assert_eq!(still_radius(1.0), 3.0);
+    assert_eq!(still_radius(0.5), 3.0, "small windows keep the physical finger tolerance");
+    assert_eq!(still_radius(2.0), 6.0);
+}
