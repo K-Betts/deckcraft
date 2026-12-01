@@ -1618,7 +1618,7 @@ impl DrawnShape {
             ShapeKind::Rect => vec![vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()]],
             ShapeKind::Ellipse => {
                 let (c, h) = (r.center(), r.size() * 0.5);
-                let n = 48;
+                let n = ((h.x.max(h.y) * 0.5) as usize).clamp(48, 160);
                 vec![
                     (0..=n)
                         .map(|i| {
