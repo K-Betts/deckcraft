@@ -283,6 +283,18 @@ enum Draft {
     Shape(DrawnShape),
 }
 
+/// How long the pen must stay still before the stroke snaps, and how far it may wobble meanwhile.
+pub const SNAP_DWELL_SECS: f64 = 0.5;
+const SNAP_STILL_RADIUS: f32 = 3.0;
+
+/// Tracks a pen stroke held still: where the pen rested, since when, and the tidied shape if it snapped.
+struct Dwell {
+    anchor: Pos2,
+    since: f64,
+    tried: bool,
+    snapped: Option<Draft>,
+}
+
 /// What was drawn on a slide that is not showing.
 #[derive(Default)]
 struct Parked {
@@ -297,6 +309,8 @@ pub struct TeacherOverlay {
     pub shapes: Vec<DrawnShape>,
     pub pen_colour: Color32,
     pub pen_width: f32,
+    /// Hold the pen still to straighten a line or tidy a shape (the Pen only).
+    pub snap_shapes: bool,
     pub highlight_colour: Color32,
     pub shape_kind: ShapeKind,
     pub revealer: Option<Revealer>,
@@ -315,6 +329,7 @@ pub struct TeacherOverlay {
     palm_last: Option<Pos2>,
     palm_now: Option<Pos2>,
     draft: Option<Draft>,
+    dwell: Option<Dwell>,
     revealer_drag: bool,
     edge: Edge,
     along: f32,
@@ -371,6 +386,7 @@ impl Default for TeacherOverlay {
             shapes: vec![],
             pen_colour: PEN_COLOURS[0].1,
             pen_width: WIDTHS[1].1,
+            snap_shapes: true,
             highlight_colour: highlight_colour(HIGHLIGHT_COLOURS[0].1),
             shape_kind: ShapeKind::Rect,
             revealer: None,
@@ -385,6 +401,7 @@ impl Default for TeacherOverlay {
             palm_last: None,
             palm_now: None,
             draft: None,
+            dwell: None,
             revealer_drag: false,
             edge: Edge::Left,
             along: 0.5,
@@ -434,6 +451,12 @@ impl TeacherOverlay {
     /// The eraser's radius on this screen.
     fn eraser_radius(&self) -> f32 {
         ERASER_RADIUS * self.ink_scale
+    }
+
+    /// Whether the stroke being drawn has snapped to a shape right now.
+    #[cfg(test)]
+    pub fn is_snapped_for_test(&self) -> bool {
+        self.dwell.as_ref().is_some_and(|d| d.snapped.is_some())
     }
 
     fn next_seq(&mut self) -> u64 {
@@ -692,7 +715,7 @@ impl TeacherOverlay {
             self.draft = None;
         }
         if palm.is_none() && !grabbed {
-            self.pointer_tools(&resp, full, hover, origin);
+            self.pointer_tools(&ctx, &resp, full, hover, origin);
         }
         if matches!(self.tool, Tool::Pen | Tool::Highlighter | Tool::Shape) {
             ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -852,17 +875,45 @@ impl TeacherOverlay {
         }
     }
 
-    fn pointer_tools(&mut self, resp: &Response, full: Rect, hover: Option<Pos2>, origin: Option<Pos2>) {
+    /// Watch a pen stroke for the pen being held still. After `SNAP_DWELL_SECS` the freehand stroke is
+    /// offered to the recogniser; if it is a shape, the tidy version replaces it on screen until the pen
+    /// moves again (then the freehand stroke carries on) or lifts (then it is kept).
+    fn update_dwell(&mut self, ctx: &egui::Context, at: Option<Pos2>, now: f64) {
+        let (Some(dwell), Some(p)) = (self.dwell.as_mut(), at) else { return };
+        if p.distance(dwell.anchor) > SNAP_STILL_RADIUS {
+            *dwell = Dwell { anchor: p, since: now, tried: false, snapped: None };
+        }
+        if dwell.snapped.is_some() || dwell.tried {
+            return;
+        }
+        let wait = dwell.since + SNAP_DWELL_SECS - now;
+        if wait > 0.0 {
+            // No pointer movement means no frames, so ask for the one that fires the timer.
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
+            return;
+        }
+        dwell.tried = true;
+        if let Some(Draft::Stroke(s)) = &self.draft
+            && let Some(snap) = crate::maths::shape_snap::recognise(&s.points)
+        {
+            dwell.snapped = Some(snapped_draft(s, snap));
+            ctx.request_repaint();
+        }
+    }
+
+    fn pointer_tools(&mut self, ctx: &egui::Context, resp: &Response, full: Rect, hover: Option<Pos2>, origin: Option<Pos2>) {
         let dragging = resp.dragged();
         let at = resp.interact_pointer_pos().or(hover);
         match self.tool {
             Tool::Pointer => {}
             Tool::Pen | Tool::Highlighter => {
+                let now = ctx.input(|i| i.time);
                 if resp.drag_started() || resp.clicked() {
                     self.options_open = false;
                 }
                 if resp.drag_started() {
                     let s = self.new_stroke(origin.or(at).unwrap_or(Pos2::ZERO));
+                    self.dwell = Some(Dwell { anchor: s.points[0], since: now, tried: false, snapped: None });
                     self.draft = Some(Draft::Stroke(s));
                 }
                 if dragging
@@ -871,10 +922,14 @@ impl TeacherOverlay {
                 {
                     s.points.push(p);
                 }
-                if resp.drag_stopped()
-                    && let Some(d) = self.draft.take()
-                {
-                    self.commit(d);
+                if dragging && self.tool == Tool::Pen && self.snap_shapes {
+                    self.update_dwell(ctx, at, now);
+                }
+                if resp.drag_stopped() {
+                    let snapped = self.dwell.take().and_then(|d| d.snapped);
+                    if let Some(d) = self.draft.take() {
+                        self.commit(snapped.unwrap_or(d));
+                    }
                 } else if resp.clicked()
                     && let Some(p) = at
                 {
@@ -931,7 +986,8 @@ impl TeacherOverlay {
         for s in &self.shapes {
             paint_shape(p, s);
         }
-        match &self.draft {
+        let snapped = self.draft.as_ref().and(self.dwell.as_ref()).and_then(|d| d.snapped.as_ref());
+        match snapped.or(self.draft.as_ref()) {
             Some(Draft::Stroke(s)) => paint_stroke(p, s),
             Some(Draft::Shape(s)) => paint_shape(p, s),
             None => {}
@@ -1071,6 +1127,12 @@ impl TeacherOverlay {
                     if resp.on_hover_text(name).clicked() {
                         self.pen_width = w;
                     }
+                }
+                if self.tool == Tool::Pen
+                    && icon_button(ui, self.snap_shapes, "Snap shapes: hold the pen still to straighten lines and tidy shapes", paint_snap_icon)
+                        .clicked()
+                {
+                    self.snap_shapes = !self.snap_shapes;
                 }
                 if self.tool == Tool::Shape {
                     for (kind, name) in
@@ -1321,6 +1383,15 @@ fn icon_button(ui: &mut Ui, selected: bool, tip: &str, paint: impl FnOnce(&Paint
     resp.on_hover_text(tip)
 }
 
+/// A wobbly line settling into a straight one.
+fn paint_snap_icon(p: &Painter, r: Rect, c: Color32) {
+    let s = egui::Stroke::new(2.0, c);
+    let (a, b) = (r.left_center(), r.right_center());
+    p.add(Shape::line(vec![a, a.lerp(b, 0.2) + vec2(0.0, -4.0), a.lerp(b, 0.4) + vec2(0.0, 4.0), a.lerp(b, 0.55)], s));
+    p.line_segment([a.lerp(b, 0.55), b], s);
+    p.circle_filled(b, 2.5, c);
+}
+
 fn paint_tool_icon(p: &Painter, r: Rect, c: Color32, tool: Tool) {
     let s = egui::Stroke::new(2.0, c);
     let ctr = r.center();
@@ -1430,6 +1501,28 @@ fn paint_shape_kind_icon(p: &Painter, r: Rect, c: Color32, kind: ShapeKind) {
         ShapeKind::Arrow => {
             let d = DrawnShape { kind, from: r.left_bottom(), to: r.right_top(), colour: c, width: 2.0, seq: 0 };
             paint_shape(p, &d);
+        }
+    }
+}
+
+/// The tidy version of a freehand stroke: same colour, width and place in the undo order.
+fn snapped_draft(s: &Stroke, snap: crate::maths::shape_snap::Snap) -> Draft {
+    use crate::maths::shape_snap::Snap;
+    let shape = |kind, from, to| Draft::Shape(DrawnShape { kind, from, to, colour: s.colour, width: s.width, seq: s.seq });
+    match snap {
+        Snap::Line(a, b) => shape(ShapeKind::Line, a, b),
+        Snap::Ellipse { from, to } => shape(ShapeKind::Ellipse, from, to),
+        Snap::Rect { from, to } => shape(ShapeKind::Rect, from, to),
+        Snap::Polygon(corners) => {
+            // Closed, and filled in along the edges so painting the stroke does not round the corners off.
+            let mut points = vec![];
+            for (i, &a) in corners.iter().enumerate() {
+                let b = corners[(i + 1) % corners.len()];
+                let steps = ((a.distance(b) / 6.0).ceil() as usize).max(1);
+                points.extend((0..steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
+            }
+            points.extend(corners.first().copied());
+            Draft::Stroke(Stroke { points, colour: s.colour, width: s.width, is_highlight: false, seq: s.seq })
         }
     }
 }
