@@ -859,3 +859,222 @@ fn on_a_short_screen_the_toolbar_wraps_narrow_and_its_tab_closes_it() {
     h.run_steps(3);
     assert!(!overlay(&mut h).palette_open, "the tab put the toolbar away");
 }
+
+/// Press, follow `path` one point per frame, then hold still for `hold` frames and release.
+fn stroke_then_hold(h: &mut egui_kittest::Harness<'static, SlideApp>, path: &[Pos2], hold: usize) {
+    let btn = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    h.event(Event::PointerMoved(path[0]));
+    h.run_steps(1);
+    h.event(btn(path[0], true));
+    h.run_steps(1);
+    for &p in &path[1..] {
+        h.event(Event::PointerMoved(p));
+        h.run_steps(1);
+    }
+    h.run_steps(hold);
+}
+
+fn release(h: &mut egui_kittest::Harness<'static, SlideApp>, at: Pos2) {
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+}
+
+/// A wobbly, hand-drawn polyline through `corners`, closed when `close` is set.
+fn rough(corners: &[Pos2], close: bool) -> Vec<Pos2> {
+    let mut all = corners.to_vec();
+    if close {
+        all.push(corners[0]);
+    }
+    let mut out = vec![];
+    for (n, w) in all.windows(2).enumerate() {
+        for k in 0..20 {
+            let t = k as f32 / 20.0;
+            let wobble = (((n * 20 + k) as f32 * 1.7).sin()) * 1.5;
+            out.push(w[0].lerp(w[1], t) + egui::vec2(wobble, -wobble));
+        }
+    }
+    out.push(*all.last().unwrap());
+    out
+}
+
+fn circle_path(c: Pos2, r: f32) -> Vec<Pos2> {
+    (0..=48)
+        .map(|i| {
+            let a = i as f32 / 48.0 * std::f32::consts::TAU;
+            c + egui::vec2(r * a.cos(), r * a.sin() * 0.98) + egui::vec2((i as f32 * 2.3).sin(), (i as f32 * 1.9).cos()) * 1.5
+        })
+        .collect()
+}
+
+#[test]
+fn holding_the_pen_still_snaps_a_rough_line_a_circle_and_a_rectangle() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 45);
+    release(&mut h, *line.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (0, 1), "the line became one shape");
+    assert_eq!(o.shapes[0].kind, crate::maths::teacher_overlay::ShapeKind::Line);
+
+    let circle = circle_path(pos2(800.0, 500.0), 90.0);
+    stroke_then_hold(&mut h, &circle, 45);
+    release(&mut h, *circle.last().unwrap());
+    assert_eq!(overlay(&mut h).shapes.last().unwrap().kind, crate::maths::teacher_overlay::ShapeKind::Ellipse);
+
+    let rect = rough(&[pos2(200.0, 450.0), pos2(450.0, 450.0), pos2(450.0, 650.0), pos2(200.0, 650.0)], true);
+    stroke_then_hold(&mut h, &rect, 45);
+    release(&mut h, *rect.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!(o.shapes.last().unwrap().kind, crate::maths::teacher_overlay::ShapeKind::Rect);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (0, 3));
+}
+
+#[test]
+fn the_draft_snaps_while_the_pen_is_still_down() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 10);
+    assert!(!overlay(&mut h).is_snapped_for_test(), "not yet: only a sixth of a second");
+    h.run_steps(30);
+    assert!(overlay(&mut h).is_snapped_for_test(), "snapped while still held");
+    // Carrying on drawing drops the snap and keeps the freehand stroke.
+    let more = [pos2(620.0, 330.0), pos2(640.0, 380.0), pos2(650.0, 420.0)];
+    stroke_then_hold_continue(&mut h, &more);
+    assert!(!overlay(&mut h).is_snapped_for_test());
+    release(&mut h, more[2]);
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (1, 0), "the freehand stroke stayed as drawn");
+}
+
+fn stroke_then_hold_continue(h: &mut egui_kittest::Harness<'static, SlideApp>, path: &[Pos2]) {
+    for &p in path {
+        h.event(Event::PointerMoved(p));
+        h.run_steps(1);
+    }
+}
+
+#[test]
+fn moving_through_without_pausing_never_snaps() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 0);
+    release(&mut h, *line.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (1, 0));
+}
+
+#[test]
+fn with_snap_shapes_off_holding_still_leaves_the_stroke_alone() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    overlay(&mut h).snap_shapes = false;
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 60);
+    release(&mut h, *line.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (1, 0));
+}
+
+#[test]
+fn the_highlighter_never_snaps() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Highlighter);
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 60);
+    release(&mut h, *line.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (1, 0));
+}
+
+#[test]
+fn a_held_squiggle_that_is_no_shape_stays_as_drawn() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let scribble: Vec<Pos2> =
+        (0..80).map(|i| pos2(300.0 + i as f32 * 4.0, 400.0 + (i as f32 * 0.9).sin() * 40.0 * (i as f32 * 0.13).cos())).collect();
+    stroke_then_hold(&mut h, &scribble, 45);
+    release(&mut h, *scribble.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (1, 0));
+}
+
+#[test]
+fn undo_takes_back_a_snapped_shape_in_one_step_and_the_eraser_still_works_on_it() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    drag(&mut h, pos2(300.0, 200.0), pos2(500.0, 260.0));
+    let line = rough(&[pos2(300.0, 500.0), pos2(600.0, 512.0)], false);
+    stroke_then_hold(&mut h, &line, 45);
+    release(&mut h, *line.last().unwrap());
+    assert_eq!(overlay(&mut h).shapes.len(), 1);
+    // The eraser cuts the snapped line.
+    overlay(&mut h).set_tool(Tool::Eraser);
+    drag(&mut h, pos2(440.0, 506.0), pos2(460.0, 506.0));
+    let o = overlay(&mut h);
+    assert!(o.shapes.is_empty() && !o.strokes.is_empty(), "the shape was cut into ink");
+    o.undo();
+    o.undo();
+    assert!(o.shapes.is_empty() && o.strokes.len() == 1, "the cut pieces share the line's place in the undo order");
+}
+
+#[test]
+fn undo_removes_a_snapped_shape_as_one_mark() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    drag(&mut h, pos2(300.0, 200.0), pos2(500.0, 260.0));
+    let line = rough(&[pos2(300.0, 500.0), pos2(600.0, 512.0)], false);
+    stroke_then_hold(&mut h, &line, 45);
+    release(&mut h, *line.last().unwrap());
+    assert_eq!((overlay(&mut h).strokes.len(), overlay(&mut h).shapes.len()), (1, 1));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    assert_eq!((overlay(&mut h).strokes.len(), overlay(&mut h).shapes.len()), (1, 0), "only the snapped shape went");
+}
+
+#[test]
+fn a_snapped_triangle_is_one_closed_stroke() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let tri = rough(&[pos2(400.0, 300.0), pos2(600.0, 600.0), pos2(200.0, 600.0)], true);
+    stroke_then_hold(&mut h, &tri, 45);
+    release(&mut h, *tri.last().unwrap());
+    let o = overlay(&mut h);
+    assert_eq!((o.strokes.len(), o.shapes.len()), (1, 0));
+    let pts = &o.strokes[0].points;
+    assert_eq!(pts.first(), pts.last(), "closed");
+    assert!(pts.len() > 20, "edges are filled in so painting keeps the corners sharp");
+}
+
+#[test]
+fn a_stale_snap_never_paints_over_a_later_shape_draft() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    let line = rough(&[pos2(300.0, 300.0), pos2(600.0, 312.0)], false);
+    stroke_then_hold(&mut h, &line, 45);
+    assert!(overlay(&mut h).is_snapped_for_test());
+    // The tool changes mid-stroke (a keyboard shortcut): the draft goes and the snap must go with it.
+    overlay(&mut h).set_tool(Tool::Shape);
+    h.run_steps(2);
+    assert!(!overlay(&mut h).is_snapped_for_test());
+}
+
+#[test]
+fn the_still_radius_grows_on_big_boards_but_never_shrinks() {
+    use crate::maths::teacher_overlay::still_radius;
+    assert_eq!(still_radius(1.0), 3.0);
+    assert_eq!(still_radius(0.5), 3.0, "small windows keep the physical finger tolerance");
+    assert_eq!(still_radius(2.0), 6.0);
+}
