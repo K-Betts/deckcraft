@@ -425,7 +425,8 @@ fn controls_are_big_enough_and_fit_small_screens() {
         }
         let pad = pad(&h);
         assert!(screen.contains_rect(pad) && pad.height() >= 120.0, "{size:?} {pad:?}");
-        assert!(pad.max.y <= h.get_by_label("Clear").rect().min.y, "{size:?}: the buttons are under the box");
+        let clear = h.get_by_label("Clear").rect();
+        assert!(pad.max.y <= clear.min.y || clear.max.x <= pad.min.x, "{size:?}: the buttons are under or beside the box");
         press(&mut h, "My symbols");
         assert_eq!(h.state().maths.training.as_ref().unwrap().page, Page::Symbols);
         let cell = h.get_by_label("Symbol 0, 0 samples");
@@ -562,4 +563,22 @@ fn stored_handwriting_with_no_usable_sample_locks_rather_than_being_written_over
     let mut app = SlideApp::new(Session::new(), Services::default());
     app.maths.handwriting.load(r#"{"version":1,"symbols":{"a":["x",[[0]]],"b":7}}"#);
     assert!(app.maths.handwriting.is_locked());
+}
+
+#[test]
+fn on_a_short_wide_board_the_writing_box_stays_tall() {
+    for size in [vec2(960.0, 540.0), vec2(844.0, 390.0)] {
+        let (mut h, _) = harness_with(Services::default(), size);
+        open(&mut h);
+        let r = pad(&h);
+        assert!(r.height() >= 0.65 * size.y, "{size:?}: {r:?}");
+        assert!(r.max.x <= size.x && r.max.y <= size.y);
+        for label in ["Next", "Clear", "Skip symbol"] {
+            let node = h.get_by_label(label).rect();
+            assert!(node.max.y <= size.y && node.max.x <= r.min.x, "{size:?} {label}: {node:?}");
+        }
+        write(&mut h, &[(0.5, 0.25), (0.5, 0.67)]);
+        press(&mut h, "Next");
+        assert_eq!(samples(&h, '0'), 1);
+    }
 }

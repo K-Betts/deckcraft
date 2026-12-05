@@ -22,6 +22,10 @@ const CAP_LINE: f32 = 0.22;
 const BASELINE: f32 = 0.67;
 /// The tallest the writing box gets (points): beyond this a finger has too far to travel.
 const BOX_MAX: f32 = 440.0;
+/// With less height than this (and room across) the words go beside the writing box.
+const SHORT: f32 = 520.0;
+const BESIDE_WIDTH: f32 = 680.0;
+const COLUMN: f32 = 280.0;
 /// Ink smaller than this (in cap heights) is a stray touch unless a dot was asked for.
 const STRAY: f32 = 0.12;
 const BUTTON_HEIGHT: f32 = 48.0;
@@ -326,8 +330,38 @@ fn confirm(ui: &mut Ui, training: &mut Training, profile: &Profile) -> After {
     after
 }
 
+/// What was asked of the writing page's buttons this frame.
+#[derive(Default)]
+struct Pressed {
+    next: bool,
+    clear: bool,
+    redo: bool,
+    skip: bool,
+}
+
+/// How the buttons under (or beside) the writing box are arranged.
+#[derive(Clone, Copy, PartialEq)]
+enum Buttons {
+    /// One row, with Next at the far end.
+    Row,
+    /// Two rows: a narrow screen.
+    Narrow,
+    /// Three rows: the column beside the box on a short, wide screen.
+    Column,
+}
+
+impl Buttons {
+    fn height(self, gap: f32) -> f32 {
+        let rows = match self {
+            Buttons::Row => 1.0,
+            Buttons::Narrow => 2.0,
+            Buttons::Column => 3.0,
+        };
+        rows * (BUTTON_HEIGHT + gap) + 8.0
+    }
+}
+
 fn write_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training, compact: bool) {
-    let t = Tokens::get(ui.ctx());
     let profile = app.maths.handwriting.profile();
     let wanted = order(training.capitals).count();
     let done = order(training.capitals).filter(|&c| profile.samples(c).len() >= SAMPLES_WANTED).count();
@@ -335,15 +369,83 @@ fn write_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training, compact:
         finished(ui, training, done, wanted, !app.maths.handwriting.is_unsaved());
         return;
     };
-    let have = training.written(profile, symbol);
+    let ask = Ask { symbol, have: training.written(profile, symbol), done, wanted };
+    let can_redo = !training.saved.is_empty() || ask.have > 0;
+    // A board held sideways is short: the words go beside the box, so that the box can be tall.
+    let area = ui.available_rect_before_wrap();
+    let beside = !compact && area.height() < SHORT && area.width() >= BESIDE_WIDTH;
+    let (pressed, size) = if beside {
+        let column = Rect::from_min_size(area.min, vec2(COLUMN, area.height()));
+        let room = Rect::from_min_max(pos2(column.max.x + 16.0, area.min.y), area.max);
+        let height = room.height().min(BOX_MAX);
+        let pad = Rect::from_center_size(room.center(), vec2(room.width().min(height * 1.8), height));
+        writing_box(ui, training, pad);
+        let under = Buttons::Column.height(ui.spacing().item_spacing.y);
+        let words = Rect::from_min_max(column.min, pos2(column.max.x, column.max.y - under));
+        ui.scope_builder(UiBuilder::new().max_rect(words).layout(Layout::top_down(Align::Min)), |ui| {
+            ui.set_clip_rect(words.intersect(ui.clip_rect()));
+            prompt(ui, training, &ask, true);
+        });
+        let foot = Rect::from_min_max(pos2(column.min.x, words.max.y + 8.0), column.max);
+        let pressed = ui.scope_builder(UiBuilder::new().max_rect(foot).layout(Layout::top_down(Align::Min)), |ui| {
+            buttons(ui, training, Buttons::Column, can_redo)
+        });
+        (pressed.inner, pad.size())
+    } else {
+        prompt(ui, training, &ask, compact);
+        let arrangement = if compact { Buttons::Narrow } else { Buttons::Row };
+        let height = (ui.available_height() - arrangement.height(ui.spacing().item_spacing.y)).clamp(120.0, BOX_MAX);
+        let width = ui.available_width().min(height * 1.8);
+        let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+        let pad = Rect::from_center_size(slot.center(), vec2(width, height));
+        writing_box(ui, training, pad);
+        ui.add_space(8.0);
+        (buttons(ui, training, arrangement, can_redo), pad.size())
+    };
+    let Pressed { next, clear, redo, skip } = pressed;
+    if clear {
+        training.strokes.clear();
+        training.writing = false;
+        training.message = None;
+    }
+    if redo {
+        redo_last(app, training, symbol);
+    }
+    if skip {
+        training.skipped.insert(symbol);
+        training.chosen = None;
+        training.replacing = None;
+        training.strokes.clear();
+        training.message = None;
+    }
+    if next {
+        save_sample(app, training, symbol, guide(size));
+    }
+    if clear || redo || skip || next {
+        ui.ctx().request_repaint();
+    }
+}
 
+/// The symbol being asked for, and how far training has got.
+struct Ask {
+    symbol: char,
+    have: usize,
+    done: usize,
+    wanted: usize,
+}
+
+/// What to write, progress, and guidance or the latest message.
+fn prompt(ui: &mut Ui, training: &Training, ask: &Ask, small: bool) {
+    let t = Tokens::get(ui.ctx());
+    let &Ask { symbol, have, done, wanted } = ask;
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
         ui.painter().rect_filled(r, radius::CARD, t.card);
         ui.painter().text(r.center(), Align2::CENTER_CENTER, symbol, theme::bold(48.0), t.text);
         ui.add_space(8.0);
         ui.vertical(|ui| {
-            ui.label(RichText::new(format!("Write {}", name(symbol))).font(theme::bold(if compact { 17.0 } else { 22.0 })).color(t.text));
+            let words = RichText::new(format!("Write {}", name(symbol))).font(theme::bold(if small { 17.0 } else { 22.0 })).color(t.text);
+            ui.add(egui::Label::new(words).wrap());
             let sample = (have + 1).min(SAMPLES_WANTED);
             ui.label(RichText::new(format!("Sample {sample} of {SAMPLES_WANTED}")).color(t.text_dim).size(15.0));
             ui.horizontal(|ui| {
@@ -373,61 +475,44 @@ fn write_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training, compact:
     let mut slot = ui.new_child(UiBuilder::new().max_rect(note).layout(Layout::top_down(Align::Min)));
     slot.set_clip_rect(note.intersect(ui.clip_rect()));
     slot.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
+}
 
-    let rows = if compact { 2.0 } else { 1.0 };
-    let buttons = rows * BUTTON_HEIGHT + rows * ui.spacing().item_spacing.y + 8.0;
-    let height = (ui.available_height() - buttons).clamp(120.0, BOX_MAX);
-    let width = ui.available_width().min(height * 1.8);
-    let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    let pad = Rect::from_center_size(slot.center(), vec2(width, height));
-    writing_box(ui, training, pad);
-    ui.add_space(8.0);
-
-    let can_redo = !training.saved.is_empty() || have > 0;
+fn buttons(ui: &mut Ui, training: &Training, arrangement: Buttons, can_redo: bool) -> Pressed {
     let inked = !training.strokes.is_empty();
-    let enter = inked && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    let (mut next, mut clear, mut redo, mut skip) = (enter, false, false, false);
+    let mut p = Pressed { next: inked && ui.input(|i| i.key_pressed(egui::Key::Enter)), ..Pressed::default() };
     let gap = ui.spacing().item_spacing.x;
-    if compact {
-        let third = (ui.available_width() - 2.0 * gap) / 3.0 - 2.0;
-        ui.horizontal(|ui| {
-            clear = button(ui, "Clear", Look::Quiet, inked, third).clicked();
-            redo = button(ui, "Redo last", Look::Quiet, can_redo, third).clicked();
-            skip = button(ui, "Skip symbol", Look::Quiet, true, third).clicked();
-        });
-        // In a row of its own, so the label sits in the middle of the button.
-        ui.horizontal(|ui| next |= button(ui, "Next", Look::Main, inked, ui.available_width()).clicked());
-    } else {
-        ui.horizontal(|ui| {
-            clear = button(ui, "Clear", Look::Quiet, inked, 100.0).clicked();
-            redo = button(ui, "Redo last", Look::Quiet, can_redo, 120.0).clicked();
-            skip = button(ui, "Skip symbol", Look::Quiet, true, 130.0).clicked();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                next |= button(ui, "Next", Look::Main, inked, 180.0).clicked();
+    match arrangement {
+        Buttons::Row => {
+            ui.horizontal(|ui| {
+                p.clear = button(ui, "Clear", Look::Quiet, inked, 100.0).clicked();
+                p.redo = button(ui, "Redo last", Look::Quiet, can_redo, 120.0).clicked();
+                p.skip = button(ui, "Skip symbol", Look::Quiet, true, 130.0).clicked();
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    p.next |= button(ui, "Next", Look::Main, inked, 180.0).clicked();
+                });
             });
-        });
+        }
+        Buttons::Narrow => {
+            let third = (ui.available_width() - 2.0 * gap) / 3.0 - 2.0;
+            ui.horizontal(|ui| {
+                p.clear = button(ui, "Clear", Look::Quiet, inked, third).clicked();
+                p.redo = button(ui, "Redo last", Look::Quiet, can_redo, third).clicked();
+                p.skip = button(ui, "Skip symbol", Look::Quiet, true, third).clicked();
+            });
+            // In a row of its own, so the label sits in the middle of the button.
+            ui.horizontal(|ui| p.next |= button(ui, "Next", Look::Main, inked, ui.available_width()).clicked());
+        }
+        Buttons::Column => {
+            let half = (ui.available_width() - gap) / 2.0 - 2.0;
+            ui.horizontal(|ui| {
+                p.clear = button(ui, "Clear", Look::Quiet, inked, half).clicked();
+                p.redo = button(ui, "Redo last", Look::Quiet, can_redo, half).clicked();
+            });
+            ui.horizontal(|ui| p.skip = button(ui, "Skip symbol", Look::Quiet, true, ui.available_width()).clicked());
+            ui.horizontal(|ui| p.next |= button(ui, "Next", Look::Main, inked, ui.available_width()).clicked());
+        }
     }
-    if clear {
-        training.strokes.clear();
-        training.writing = false;
-        training.message = None;
-    }
-    if redo {
-        redo_last(app, training, symbol);
-    }
-    if skip {
-        training.skipped.insert(symbol);
-        training.chosen = None;
-        training.replacing = None;
-        training.strokes.clear();
-        training.message = None;
-    }
-    if next {
-        save_sample(app, training, symbol, guide(pad.size()));
-    }
-    if clear || redo || skip || next {
-        ui.ctx().request_repaint();
-    }
+    p
 }
 
 fn save_sample(app: &mut SlideApp, training: &mut Training, symbol: char, guide: Guide) {
