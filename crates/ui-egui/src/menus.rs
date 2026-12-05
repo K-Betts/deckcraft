@@ -219,6 +219,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
                 ("Reading View", "view.reading"),
                 ("Slide Show", "show.start"),
                 ("Teacher Mode", "show.teacher"),
+                ("Train My Handwriting…", "handwriting.train"),
                 ("-", ""),
                 ("Slide Master", "view.slideMaster"),
                 ("Handout Master", "view.handoutMaster"),

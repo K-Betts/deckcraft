@@ -4,6 +4,9 @@
 use deckcraft_ui_egui::SlideApp;
 
 const SETTINGS_KEYS: [&str; 3] = ["deckcraft.ui", "deckcraft.prefs", "deckcraft.mathsTools"];
+/// The teacher's handwriting profile. It is not one of [`SETTINGS_KEYS`]: those are compared every
+/// frame, and this is large, so the app hands it over only when it changes ([`keep_handwriting`]).
+const HANDWRITING_KEY: &str = "deckcraft.handwriting";
 /// The most often (seconds) the settings are written to local storage.
 const SAVE_EVERY: f64 = 1.0;
 
@@ -24,6 +27,14 @@ impl Settings {
     pub(super) fn load(app: &mut SlideApp) -> Settings {
         use deckcraft_ui_egui::settings::text;
         let Some(s) = storage() else { return Settings { saved: Default::default(), last_save: 0.0 } };
+        match s.get_item(HANDWRITING_KEY) {
+            Ok(Some(text)) => app.maths.handwriting.load(&text),
+            Ok(None) => {}
+            Err(e) => {
+                log::warn!("the handwriting profile could not be read: {e:?}");
+                app.maths.handwriting.lock();
+            }
+        }
         let get = |i: usize| s.get_item(SETTINGS_KEYS[i]).ok().flatten().unwrap_or_default();
         let saved = [get(0), get(1), get(2)];
         if let Some(ui) = text::parse_ui(&saved[0]) {
@@ -74,4 +85,15 @@ impl Settings {
             }
         }
     }
+}
+
+/// Store the handwriting profile, or remove it (`None`). A blocked or full store is reported, so
+/// the training screen can say that nothing was kept.
+pub(crate) fn keep_handwriting(text: Option<&str>) -> Result<(), String> {
+    let store = storage().ok_or("this browser will not let DeckCraft store anything")?;
+    match text {
+        Some(text) => store.set_item(HANDWRITING_KEY, text),
+        None => store.remove_item(HANDWRITING_KEY),
+    }
+    .map_err(|_| "this browser's storage is full or blocked".to_string())
 }

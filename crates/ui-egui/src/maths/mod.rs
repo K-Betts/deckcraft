@@ -18,6 +18,12 @@ pub mod calculator_forms;
 pub mod calculator_ui;
 pub mod drive_ui;
 pub mod equation_view;
+pub mod handwriting;
+pub mod handwriting_ui;
+mod ink_cloud;
+mod ink_layout;
+pub mod ink_profile;
+pub mod ink_recogniser;
 mod logging;
 pub mod maths_tools;
 pub mod packs;
@@ -42,6 +48,10 @@ mod exam_library_tests;
 mod exam_question_tests;
 #[cfg(test)]
 mod get_ready_tests;
+#[cfg(test)]
+mod handwriting_tests;
+#[cfg(test)]
+mod ink_tests;
 #[cfg(test)]
 mod packs_tests;
 #[cfg(test)]

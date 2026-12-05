@@ -72,6 +72,7 @@ fn purpose_of(purpose: &str) -> FilePurpose {
         "video" => FilePurpose::Video,
         "curriculum" => FilePurpose::MathsText("curriculum"),
         "questions" => FilePurpose::MathsText("questions"),
+        "handwriting" => FilePurpose::MathsText("handwriting"),
         _ => FilePurpose::Infer,
     }
 }
