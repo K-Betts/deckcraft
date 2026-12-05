@@ -609,3 +609,67 @@ fn a_power_written_inside_a_line_is_never_dropped_out_of_it() {
         assert!(t.lines.is_empty(), "{base}, case {k}: {:?}", texts(&t));
     }
 }
+
+/// `base`, then `extra` written `size` of its height, `gap` to the right and `raise` up (both as
+/// fractions of the base's cap height, 80).
+fn with_extra(base: &str, extra: &str, size: f32, gap: f32, raise: f32) -> (usize, Strokes) {
+    let mut strokes = write(base, pos2(60.0, 400.0), 80.0, 5);
+    let count = strokes.len();
+    let right = strokes.iter().flatten().map(|p| p.x).fold(0.0, f32::max);
+    strokes.extend(write(extra, pos2(right + gap * 80.0, 400.0 - raise * 80.0), 80.0 * size, 9));
+    (count, strokes)
+}
+
+#[test]
+fn a_low_or_large_power_is_never_typed_in_line_with_its_base() {
+    let p = trained();
+    for base in ["x", "3", "7", "12", "y=x", "(x+1)"] {
+        for power in ["2", "3", "n"] {
+            for (raise, size) in [(0.2, 0.55), (0.2, 0.75), (0.3, 0.75), (0.4, 0.45), (0.4, 0.55), (0.4, 0.75)] {
+                for gap in [0.0, 0.1, 0.45, 0.95] {
+                    let (count, strokes) = with_extra(base, power, size, gap, raise);
+                    for l in read(&strokes, &p, 1.0).lines {
+                        let (of_base, of_power) = (l.stroke_indices.iter().any(|&i| i < count), l.stroke_indices.iter().any(|&i| i >= count));
+                        assert!(!(of_base && of_power), "{base}^{power} raise {raise} size {size} gap {gap}: {}", l.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_large_power_beside_a_small_letter_stays_as_ink() {
+    let p = trained();
+    for power in ["2", "3"] {
+        for raise in [0.75, 0.9, 1.05] {
+            for size in [0.65, 0.75] {
+                for gap in [0.0, 0.1, 0.25] {
+                    let (_, strokes) = with_extra("x", power, size, gap, raise);
+                    let t = read(&strokes, &p, 1.0);
+                    assert!(t.lines.is_empty(), "x^{power} raise {raise} size {size} gap {gap}: {:?}", texts(&t));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_extra_stroke_is_never_swallowed_by_the_character_it_touches() {
+    let p = trained();
+    for base in ["(x+1)", "12", "3", "x=1"] {
+        for extra in ["2", "1", "-", "c"] {
+            for size in [0.25, 0.45] {
+                for gap in [-0.2, -0.03, 0.0, 0.05] {
+                    for raise in [0.0, 0.4, 0.6] {
+                        let (_, strokes) = with_extra(base, extra, size, gap, raise);
+                        for l in read(&strokes, &p, 1.0).lines {
+                            let swallowed = l.stroke_indices.len() == strokes.len() && l.text.replace(' ', "") == base;
+                            assert!(!swallowed, "{base} + {extra} size {size} gap {gap} raise {raise}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

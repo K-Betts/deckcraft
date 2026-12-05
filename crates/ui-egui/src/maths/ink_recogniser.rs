@@ -50,6 +50,13 @@ const LONE_FLOOR: f32 = 0.75;
 const TIMES_CLEARANCE: f32 = 0.6;
 /// A full-height character may be this much smaller or larger than the rest of its line suggests.
 const SIZE_RANGE: (f32, f32) = (0.68, 1.45);
+/// Two neighbouring letters or digits whose feet differ by more than this (in cap heights of the
+/// larger) are not on one line.
+const STEP: f32 = 0.35;
+/// A smaller difference is enough when one of the two is also this much smaller than the other,
+/// which is what a power or subscript looks like.
+const SCRIPT_STEP: f32 = 0.15;
+const SCRIPT_SIZE: f32 = 0.85;
 /// Characters longer than this in one run are left alone.
 const MAX_RUN: usize = 80;
 
@@ -84,13 +91,14 @@ struct Template {
     /// Top and bottom against the baseline, in cap heights.
     top: f32,
     bottom: f32,
+    strokes: usize,
 }
 
 fn template(symbol: char, strokes: &[Vec<Pos2>]) -> Option<Template> {
     let bounds = bounds_of(strokes.iter().flatten());
     let views: Vec<&[Pos2]> = strokes.iter().map(Vec::as_slice).collect();
     let cloud = Cloud::new(&views, 1.0)?;
-    Some(Template { symbol, cloud, top: bounds.min.y, bottom: bounds.max.y })
+    Some(Template { symbol, cloud, top: bounds.min.y, bottom: bounds.max.y, strokes: strokes.len() })
 }
 
 fn templates(profile: &Profile) -> Vec<Template> {
@@ -106,10 +114,13 @@ struct Candidate {
     bottom: f32,
     /// Extra cost from context.
     penalty: f32,
+    /// The most strokes any sample of the symbol was written in.
+    most_strokes: usize,
 }
 
 struct Glyph {
     rect: Rect,
+    strokes: usize,
     /// One straight stroke and nothing else.
     plain_line: bool,
     candidates: Vec<Candidate>,
@@ -125,7 +136,7 @@ fn candidates(cloud: &Cloud, templates: &[Template]) -> Vec<Candidate> {
         }
         let cost = outline + cloud.shape_cost(&t.cloud);
         let list = by_symbol.entry(t.symbol).or_default();
-        list.push(Candidate { symbol: t.symbol, cost, top: t.top, bottom: t.bottom, penalty: 0.0 });
+        list.push(Candidate { symbol: t.symbol, cost, top: t.top, bottom: t.bottom, penalty: 0.0, most_strokes: 0 });
         list.sort_by(|a, b| a.cost.total_cmp(&b.cost));
         list.truncate(KEEP_SAMPLES);
     }
@@ -135,6 +146,9 @@ fn candidates(cloud: &Cloud, templates: &[Template]) -> Vec<Candidate> {
     groups.truncate(KEEP_SYMBOLS);
     let mut out: Vec<Candidate> = groups.into_iter().flatten().collect();
     out.sort_by(|a, b| a.cost.total_cmp(&b.cost));
+    for c in &mut out {
+        c.most_strokes = templates.iter().filter(|t| t.symbol == c.symbol).map(|t| t.strokes).max().unwrap_or(0);
+    }
     out
 }
 
@@ -142,7 +156,7 @@ fn glyph(pieces: &[Piece], group: &[usize], templates: &[Template], height: f32)
     let strokes: Vec<&[Pos2]> = group.iter().filter_map(|&i| pieces.get(i)).map(|p| p.points.as_slice()).collect();
     let plain_line = group.len() == 1 && group.iter().filter_map(|&i| pieces.get(i)).all(|p| p.straightness > 0.93);
     let found = Cloud::new(&strokes, height).map(|c| candidates(&c, templates)).unwrap_or_default();
-    Glyph { rect: layout::rect_of(pieces, group), plain_line, candidates: found }
+    Glyph { rect: layout::rect_of(pieces, group), strokes: group.len(), plain_line, candidates: found }
 }
 
 /// Digits and letters that are often written alike.
@@ -329,6 +343,32 @@ fn out_of_place(g: &Glyph, frame: Frame) -> bool {
     raised || wrong_size || (foot - best.bottom).abs() > OFF_LINE
 }
 
+/// Whether a character is written in more strokes than its symbol ever was in training. The extra
+/// one is probably something else (a power touching a bracket, a correction), which typing the
+/// symbol would silently throw away.
+fn has_extra_ink(g: &Glyph, frame: Frame) -> bool {
+    best_in(g, frame).is_none_or(|(c, _)| g.strokes > c.most_strokes)
+}
+
+/// Whether two neighbouring letters or digits (signs between them aside) step up or down as a
+/// power or subscript does. They are compared with each other, not with the line's frame: a
+/// frame fitted to a base and its power sits halfway between and finds nothing wrong with either.
+fn has_script_step(glyphs: &[Glyph], frame: Frame) -> bool {
+    // Each one's own idea of the cap height, and where it and its template put its foot.
+    let sized: Vec<(f32, f32, f32)> = glyphs
+        .iter()
+        .filter_map(|g| best_in(g, frame).map(|(c, _)| (g.rect, c)))
+        .filter(|(_, c)| c.symbol.is_alphanumeric() && c.bottom - c.top >= 0.3)
+        .map(|(r, c)| (r.height() / (c.bottom - c.top), r.max.y, c.bottom))
+        .collect();
+    sized.windows(2).any(|w| {
+        let [(a, a_foot, a_bottom), (b, b_foot, b_bottom)] = w else { return false };
+        let cap = a.max(*b);
+        let step = ((a_foot - a_bottom * cap) - (b_foot - b_bottom * cap)).abs() / cap;
+        step > STEP || (step > SCRIPT_STEP && a.min(*b) < SCRIPT_SIZE * cap)
+    })
+}
+
 fn median(mut values: Vec<f32>) -> Option<f32> {
     values.sort_by(f32::total_cmp);
     let n = values.len();
@@ -408,6 +448,9 @@ fn read_line(pieces: &[Piece], line: &[usize], templates: &[Template], ink_scale
     {
         return None;
     }
+    if has_script_step(&glyphs, frame) {
+        return None;
+    }
     let mut text = String::new();
     let mut confidence = 1.0_f32;
     for (start, end) in words(&glyphs, frame.height) {
@@ -417,7 +460,7 @@ fn read_line(pieces: &[Piece], line: &[usize], templates: &[Template], ink_scale
         let in_word = chosen.symbols.get(start..end).is_some_and(|w| w.iter().filter(|c| c.is_alphabetic()).count() >= 2);
         for i in start..end {
             let g = glyphs.get(i)?;
-            if out_of_place(g, frame) || disputed(chosen, &all, i, in_word) || times_in_doubt(&glyphs, frame, i) {
+            if has_extra_ink(g, frame) || out_of_place(g, frame) || disputed(chosen, &all, i, in_word) || times_in_doubt(&glyphs, frame, i) {
                 return None;
             }
             confidence = confidence.min(confidence_of(g, frame));

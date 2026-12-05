@@ -215,7 +215,8 @@ pub(crate) fn is_raised_within(small: Rect, base: Rect) -> bool {
 pub(crate) fn is_script_of(small: Rect, base: Rect) -> bool {
     let h = base.height();
     let (across, down) = gaps(small, base);
-    small.height() < 1.1 * h
+    // A digit used as a power can be taller than a small letter such as x.
+    small.height() < 1.45 * h
         && small.width() < 3.0 * h
         && across < 1.2 * h
         && down < 0.9 * h
