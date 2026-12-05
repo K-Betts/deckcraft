@@ -346,7 +346,7 @@ enum Buttons {
     Row,
     /// Two rows: a narrow screen.
     Narrow,
-    /// Three rows: the column beside the box on a short, wide screen.
+    /// Two rows of two: the column beside the box on a short, wide screen.
     Column,
 }
 
@@ -354,8 +354,7 @@ impl Buttons {
     fn height(self, gap: f32) -> f32 {
         let rows = match self {
             Buttons::Row => 1.0,
-            Buttons::Narrow => 2.0,
-            Buttons::Column => 3.0,
+            Buttons::Narrow | Buttons::Column => 2.0,
         };
         rows * (BUTTON_HEIGHT + gap) + 8.0
     }
@@ -508,8 +507,10 @@ fn buttons(ui: &mut Ui, training: &Training, arrangement: Buttons, can_redo: boo
                 p.clear = button(ui, "Clear", Look::Quiet, inked, half).clicked();
                 p.redo = button(ui, "Redo last", Look::Quiet, can_redo, half).clicked();
             });
-            ui.horizontal(|ui| p.skip = button(ui, "Skip symbol", Look::Quiet, true, ui.available_width()).clicked());
-            ui.horizontal(|ui| p.next |= button(ui, "Next", Look::Main, inked, ui.available_width()).clicked());
+            ui.horizontal(|ui| {
+                p.skip = button(ui, "Skip symbol", Look::Quiet, true, half).clicked();
+                p.next |= button(ui, "Next", Look::Main, inked, half).clicked();
+            });
         }
     }
     p

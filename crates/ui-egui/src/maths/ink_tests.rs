@@ -623,7 +623,7 @@ fn with_extra(base: &str, extra: &str, size: f32, gap: f32, raise: f32) -> (usiz
 #[test]
 fn a_low_or_large_power_is_never_typed_in_line_with_its_base() {
     let p = trained();
-    for base in ["x", "3", "7", "12", "y=x", "(x+1)"] {
+    for base in ["x", "3", "7", "12", "y=x", "(x+1)", "n", "y", "o", "c", "s", "t", "2y", "cos"] {
         for power in ["2", "3", "n"] {
             for (raise, size) in [(0.2, 0.55), (0.2, 0.75), (0.3, 0.75), (0.4, 0.45), (0.4, 0.55), (0.4, 0.75)] {
                 for gap in [0.0, 0.1, 0.45, 0.95] {

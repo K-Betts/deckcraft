@@ -577,6 +577,12 @@ fn on_a_short_wide_board_the_writing_box_stays_tall() {
             let node = h.get_by_label(label).rect();
             assert!(node.max.y <= size.y && node.max.x <= r.min.x, "{size:?} {label}: {node:?}");
         }
+        // A message must be readable above the buttons, not cut off behind them.
+        write(&mut h, &[(0.5, 0.45), (0.51, 0.46)]);
+        press(&mut h, "Next");
+        let message = h.get_by_label_contains("only a touch").rect();
+        let clear = h.get_by_label("Clear").rect();
+        assert!(message.max.y <= clear.min.y, "{size:?}: {message:?} under {clear:?}");
         write(&mut h, &[(0.5, 0.25), (0.5, 0.67)]);
         press(&mut h, "Next");
         assert_eq!(samples(&h, '0'), 1);
