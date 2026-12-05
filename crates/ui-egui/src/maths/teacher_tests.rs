@@ -1385,3 +1385,15 @@ fn the_pieces_of_an_erased_snapped_line_are_not_read_as_writing() {
     tidy(&mut h);
     assert_eq!(overlay(&mut h).notice_for_test(), Some("No pen writing to tidy"));
 }
+
+#[test]
+fn small_letters_are_typed_no_taller_than_they_were_written() {
+    let mut h = writer();
+    ink(&mut h, &write("cos", pos2(300.0, 300.0), SIZE, 3));
+    let written: Vec<Pos2> = overlay(&mut h).strokes.iter().flat_map(|s| s.points.clone()).collect();
+    let written = egui::Rect::from_points(&written);
+    tidy(&mut h);
+    assert_eq!(typed(&mut h), ["cos"]);
+    let area = overlay(&mut h).texts[0].area;
+    assert!(area.height() <= 1.2 * written.height(), "typed {} against {}", area.height(), written.height());
+}

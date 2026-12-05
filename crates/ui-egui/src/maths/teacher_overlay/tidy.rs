@@ -17,9 +17,11 @@ const NOTICE_SECS: f64 = 3.5;
 const PROBE_SIZE: f32 = 100.0;
 /// Type sizes are kept within what the font atlas can draw.
 const TEXT_SIZE: (f32, f32) = (6.0, 600.0);
-/// Typed text may run this much wider than the writing it replaces before it is made smaller,
-/// and is never made smaller than this share of the writing's height.
+/// Typed text may run this much wider or taller than the writing it replaces before it is made
+/// smaller (a font's small letters are taller than most handwritten ones), and is never made
+/// smaller than this share of the writing's height.
 const WIDTH_SLACK: f32 = 1.15;
+const HEIGHT_SLACK: f32 = 1.1;
 const MIN_SHRINK: f32 = 0.75;
 /// A drawn line this flat (rise over run) may be the bar of a fraction.
 const FLAT_LINE: f32 = 0.3;
@@ -188,10 +190,11 @@ fn typed(p: &Painter, line: &Tidied, colour: Color32, strokes: Vec<Stroke>, seq:
     let probe = lay("H", PROBE_SIZE).mesh_bounds;
     let (cap, foot) = if probe.height() > 1.0 && probe.is_finite() { (probe.height(), probe.max.y) } else { (PROBE_SIZE * 0.7, PROBE_SIZE * 0.9) };
     let mut size = (PROBE_SIZE * line.height / cap).clamp(TEXT_SIZE.0, TEXT_SIZE.1);
-    let width = lay(&line.text, size).mesh_bounds.width();
-    let room = line.bbox.width() * WIDTH_SLACK;
-    if width > room && width > 0.0 {
-        size = (size * (room / width).max(MIN_SHRINK)).max(TEXT_SIZE.0);
+    let first = lay(&line.text, size).mesh_bounds;
+    let fits = |room: f32, drawn: f32| if drawn > room && drawn > 0.0 { room / drawn } else { 1.0 };
+    let shrink = fits(line.bbox.width() * WIDTH_SLACK, first.width()).min(fits(line.bbox.height() * HEIGHT_SLACK, first.height()));
+    if shrink < 1.0 {
+        size = (size * shrink.max(MIN_SHRINK)).max(TEXT_SIZE.0);
     }
     let drawn = lay(&line.text, size).mesh_bounds;
     let pos = pos2(line.bbox.min.x - drawn.min.x, line.baseline - foot * size / PROBE_SIZE);
