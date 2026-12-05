@@ -41,6 +41,7 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
                     }
                 }
                 Action::Exit => *keep = false,
+                Action::TrainHandwriting => app.set_handwriting_training(true),
             }
         }
     }

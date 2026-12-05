@@ -113,6 +113,8 @@ pub enum Action {
     Prev,
     Next,
     Exit,
+    /// Open the handwriting training screen; the show waits behind it.
+    TrainHandwriting,
 }
 
 /// A freehand stroke in screen points. `seq` orders marks so undo removes the newest one.
@@ -345,6 +347,8 @@ pub struct TeacherOverlay {
     /// Whether the colours and sizes of the chosen tool are showing. They pop out when the tool is
     /// chosen and tuck away again once a choice is made.
     pub options_open: bool,
+    /// "Train my handwriting" was pressed in the pen's choices this frame.
+    train_requested: bool,
     /// The maths tools chooser and its transient canvas widgets.
     pub maths_tools_panel: crate::maths::maths_tools::MathsToolsPanel,
     /// The Maths subject pack is on: show its tool group (set every frame by `ui`).
@@ -414,6 +418,7 @@ impl Default for TeacherOverlay {
             palette_drag: None,
             palette_open: false,
             options_open: false,
+            train_requested: false,
             maths_tools_panel: crate::maths::maths_tools::MathsToolsPanel::default(),
             maths: false,
             palette_rect: None,
@@ -748,6 +753,11 @@ impl TeacherOverlay {
         if self.palette_open {
             self.palette(&ctx, full, &mut actions);
             self.options_popover(&ctx, full);
+            if std::mem::take(&mut self.train_requested) {
+                self.options_open = false;
+                actions.push(Action::TrainHandwriting);
+                ctx.request_repaint();
+            }
         } else {
             self.palette_rect = None;
             self.options_rect = None;
@@ -1143,6 +1153,14 @@ impl TeacherOverlay {
                         .clicked()
                 {
                     self.snap_shapes = !self.snap_shapes;
+                }
+                if self.tool == Tool::Pen {
+                    let label = egui::RichText::new("Train my handwriting").color(Color32::WHITE);
+                    let train =
+                        egui::Button::new(label).fill(RAISED).corner_radius(CornerRadius::same(12)).min_size(vec2(TOUCH_TARGET, TOUCH_TARGET));
+                    if ui.add(train).on_hover_text("Teach DeckCraft your writing, for Tidy writing").clicked() {
+                        self.train_requested = true;
+                    }
                 }
                 if self.tool == Tool::Shape {
                     for (kind, name) in

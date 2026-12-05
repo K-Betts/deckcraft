@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{drive_ui, maths_tools, packs, teacher_overlay, update_ui};
+use super::{drive_ui, handwriting, handwriting_ui, maths_tools, packs, teacher_overlay, update_ui};
 use crate::{PickFn, SlideApp, theme};
 
 /// Host services only the maths edition uses (`Services::maths`).
@@ -16,6 +16,8 @@ pub struct MathsServices {
     pub drive: Option<Box<dyn drive_ui::DriveBackend>>,
     /// Updating from inside the app, when the host can (installed Mac app). See [`update_ui`].
     pub updates: Option<Box<dyn update_ui::UpdateBackend>>,
+    /// Stores the handwriting profile on this computer. See [`handwriting`].
+    pub keep_handwriting: Option<handwriting::KeepFn>,
 }
 
 /// The maths edition's saved interface settings (`UiState::maths`, flattened into `ui.json`).
@@ -126,6 +128,10 @@ impl MathsUi {
 pub struct MathsApp {
     /// Maths tools available to the current local teacher account.
     pub tools: maths_tools::MathsToolsSettings,
+    /// The teacher's trained handwriting, for Tidy writing.
+    pub handwriting: handwriting::Handwriting,
+    /// The handwriting training screen, while it is open.
+    pub training: Option<handwriting_ui::Training>,
     pub drive: drive_ui::DriveUi,
     /// How many groups of the current ribbon tab are folded into its More menu (0 when all fit).
     pub ribbon_folded: usize,
@@ -150,6 +156,8 @@ impl Default for MathsApp {
     fn default() -> Self {
         MathsApp {
             tools: Default::default(),
+            handwriting: Default::default(),
+            training: None,
             drive: Default::default(),
             ribbon_folded: 0,
             ribbon_fold: !cfg!(test),
@@ -191,6 +199,10 @@ pub(crate) fn owns(id: &str) -> bool {
             | "app.dismissSubjectsHint"
             | "app.communityLinks"
             | "show.teacherKeep"
+            | "handwriting.train"
+            | "handwriting.export"
+            | "handwriting.import"
+            | "handwriting.delete"
     )
 }
 
@@ -235,6 +247,7 @@ impl SlideApp {
             "app.dismissSubjectsHint" => self.ui.maths.subjects_hint_dismissed = true,
             "app.communityLinks" => self.ui.maths.show_community_links = self.flag(p, self.ui.maths.show_community_links),
             "show.teacherKeep" => self.ui.maths.keep_annotations_on_advance = self.flag(p, self.ui.maths.keep_annotations_on_advance),
+            "handwriting.train" | "handwriting.export" | "handwriting.import" | "handwriting.delete" => return self.run_handwriting(id, p),
             _ => return Err(format!("unknown UI command `{id}`")),
         }
         Ok(Value::Null)
@@ -290,6 +303,7 @@ impl SlideApp {
     pub(crate) fn poll_maths(&mut self) {
         self.poll_drive();
         self.poll_updates();
+        self.keep_handwriting();
     }
 
     /// Light or dark follows the computer's setting while the teacher has not chosen one.

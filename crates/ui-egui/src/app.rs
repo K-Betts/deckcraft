@@ -314,6 +314,10 @@ impl SlideApp {
         canvas::trackpad_twist(self, &ctx);
         eyedropper::tick(self, &ctx);
         self.opening_ui(&ctx);
+        if crate::maths::handwriting_ui::show(self, ui) {
+            self.ui_end(&ctx);
+            return;
+        }
         if self.show.is_some() {
             self.anim_preview = None;
             show::ui(self, ui);

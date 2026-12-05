@@ -354,6 +354,7 @@ fn services(inbox: Inbox, ctx: egui::Context, audience_token: Option<String>) ->
                 "audio" => rfd::AsyncFileDialog::new().add_filter("Audio", AUDIO_EXTS),
                 "video" => rfd::AsyncFileDialog::new().add_filter("Video", VIDEO_EXTS),
                 "curriculum" => rfd::AsyncFileDialog::new().add_filter("Curriculum file", &["json"]),
+                "handwriting" => rfd::AsyncFileDialog::new().add_filter("Handwriting profile", &["json"]),
                 "questions" => rfd::AsyncFileDialog::new().add_filter("Question file", &["json", "txt"]),
                 _ => rfd::AsyncFileDialog::new().add_filter("Presentations", PRESENTATION_EXTS),
             };
@@ -375,6 +376,7 @@ fn services(inbox: Inbox, ctx: egui::Context, audience_token: Option<String>) ->
             }
         })),
         inbox: Some(inbox),
+        maths: deckcraft_ui_egui::maths::app::MathsServices { keep_handwriting: Some(Box::new(settings::keep_handwriting)), ..Default::default() },
         ..Default::default()
     }
 }

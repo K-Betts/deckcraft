@@ -13,7 +13,7 @@ use crate::UiState;
 
 mod maths;
 pub mod text;
-pub use maths::{MATHS_TOOLS_FILE, load_maths_tools, save_maths_tools};
+pub use maths::{HANDWRITING_FILE, MATHS_TOOLS_FILE, load_handwriting, load_maths_tools, save_handwriting, save_maths_tools};
 
 pub const UI_FILE: &str = "ui.json";
 pub const PREFS_FILE: &str = "prefs.json";
