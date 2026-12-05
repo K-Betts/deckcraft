@@ -1078,3 +1078,286 @@ fn the_still_radius_grows_on_big_boards_but_never_shrinks() {
     assert_eq!(still_radius(0.5), 3.0, "small windows keep the physical finger tolerance");
     assert_eq!(still_radius(2.0), 6.0);
 }
+
+// "Tidy writing" on the board.
+
+use crate::maths::ink_tests::{Strokes, trained, write};
+use crate::maths::teacher_overlay::{EraseMode, ShapeKind, Stroke, TidyReady};
+
+const SIZE: f32 = 60.0;
+
+/// A Teacher Mode show with a trained profile and the pen out.
+fn writer() -> egui_kittest::Harness<'static, SlideApp> {
+    let mut h = harness();
+    h.state_mut().run("handwriting.import", json!({"json": trained().to_json()})).unwrap();
+    teacher(&mut h);
+    overlay(&mut h).set_tool(Tool::Pen);
+    h.run_steps(2);
+    h
+}
+
+fn ink(h: &mut egui_kittest::Harness<'static, SlideApp>, strokes: &[Vec<Pos2>]) {
+    for s in strokes {
+        overlay(h).ink_for_test(s);
+    }
+}
+
+fn tidy(h: &mut egui_kittest::Harness<'static, SlideApp>) {
+    let ctx = h.ctx.clone();
+    overlay(h).tidy_writing(&ctx, &trained(), 0.0);
+    h.run_steps(2);
+}
+
+fn typed(h: &mut egui_kittest::Harness<'static, SlideApp>) -> Vec<String> {
+    overlay(h).texts.iter().map(|t| t.text.clone()).collect()
+}
+
+fn two_lines(h: &mut egui_kittest::Harness<'static, SlideApp>) -> Vec<Stroke> {
+    ink(h, &write("12 + 3", pos2(300.0, 250.0), SIZE, 1));
+    ink(h, &write("45", pos2(300.0, 500.0), SIZE, 2));
+    overlay(h).strokes.clone()
+}
+
+#[test]
+fn tidy_turns_writing_into_text_and_one_undo_brings_it_back_exactly() {
+    let mut h = writer();
+    let before = two_lines(&mut h);
+    let colour = overlay(&mut h).pen_colour;
+    tidy(&mut h);
+    assert_eq!(typed(&mut h), ["12 + 3", "45"]);
+    let o = overlay(&mut h);
+    assert!(o.strokes.is_empty());
+    assert_eq!(o.notice_for_test(), Some("Tidied 2 lines"));
+    for t in &o.texts {
+        assert_eq!(t.colour, colour);
+        assert!((250.0 - SIZE..520.0).contains(&t.area.center().y), "{:?}", t.area);
+        assert!((290.0..330.0).contains(&t.area.min.x), "{:?}", t.area);
+        assert!(t.size > SIZE && t.size < SIZE * 2.0, "capitals as tall as the writing: {}", t.size);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(2);
+    let o = overlay(&mut h);
+    assert!(o.texts.is_empty());
+    assert_eq!(o.strokes, before);
+    tidy(&mut h);
+    assert_eq!(typed(&mut h).len(), 2, "an undone tidy can be asked for again");
+}
+
+#[test]
+fn undo_after_tidy_still_goes_newest_first() {
+    let mut h = writer();
+    let before = two_lines(&mut h);
+    tidy(&mut h);
+    ink(&mut h, &[vec![pos2(800.0, 600.0), pos2(950.0, 640.0)]]);
+    let o = overlay(&mut h);
+    o.undo();
+    assert_eq!((o.strokes.len(), o.texts.len()), (0, 2), "the later stroke went first");
+    o.undo();
+    assert_eq!(o.strokes, before);
+    o.undo();
+    assert_eq!(o.strokes, before[..before.len() - 1], "then the last stroke written");
+}
+
+#[test]
+fn a_second_tidy_only_adds_new_writing_and_unread_ink_stays() {
+    let mut h = writer();
+    two_lines(&mut h);
+    let scribble: Vec<Pos2> = (0..60).map(|i| pos2(700.0 + i as f32 * 3.0, 600.0 + (i as f32 * 1.3).sin() * 40.0)).collect();
+    ink(&mut h, std::slice::from_ref(&scribble));
+    tidy(&mut h);
+    assert_eq!(overlay(&mut h).notice_for_test(), Some("Tidied 2 lines, left 1 stroke as written"));
+    let first = overlay(&mut h).texts.clone();
+    tidy(&mut h);
+    assert_eq!(overlay(&mut h).texts, first);
+    assert_eq!(overlay(&mut h).notice_for_test(), Some("Nothing to tidy: left 1 stroke as written"));
+    ink(&mut h, &write("73", pos2(700.0, 350.0), SIZE, 3));
+    tidy(&mut h);
+    assert_eq!(typed(&mut h), ["12 + 3", "45", "73"]);
+    overlay(&mut h).undo();
+    assert_eq!(overlay(&mut h).texts, first, "only the second press is undone");
+    assert_eq!(overlay(&mut h).strokes[0].points, scribble);
+}
+
+#[test]
+fn a_power_added_to_tidied_text_stays_as_ink() {
+    let power = write("3", pos2(0.0, 0.0), SIZE * 0.55, 5);
+    let at = |dx: f32, dy: f32| -> Strokes { power.iter().map(|s| s.iter().map(|p| *p + egui::vec2(dx, dy)).collect()).collect() };
+    let mut h = writer();
+    ink(&mut h, &write("12", pos2(300.0, 300.0), SIZE, 4));
+    let end = overlay(&mut h).strokes.iter().flat_map(|s| s.points.iter()).map(|p| p.x).fold(0.0, f32::max);
+    // Alone on the board it reads as a digit; beside tidied writing it is a power.
+    ink(&mut h, &at(900.0, 600.0));
+    tidy(&mut h);
+    assert_eq!(typed(&mut h), ["12", "3"]);
+    h.state_mut().show.as_mut().unwrap().teacher.as_mut().unwrap().clear();
+    ink(&mut h, &write("12", pos2(300.0, 300.0), SIZE, 4));
+    tidy(&mut h);
+    ink(&mut h, &at(end + 8.0, 300.0 - SIZE * 0.75));
+    tidy(&mut h);
+    assert_eq!(typed(&mut h), ["12"], "{:?}", overlay(&mut h).notice_for_test());
+    assert_eq!(overlay(&mut h).strokes.len(), 1);
+}
+
+#[test]
+fn tidy_never_makes_a_power_part_of_the_line() {
+    let mut h = writer();
+    ink(&mut h, &write("x", pos2(300.0, 300.0), SIZE, 6));
+    let end = overlay(&mut h).strokes.iter().flat_map(|s| s.points.iter()).map(|p| p.x).fold(0.0, f32::max);
+    ink(&mut h, &write("2", pos2(end + 6.0, 300.0 - SIZE * 0.5), SIZE * 0.5, 7));
+    let before = overlay(&mut h).strokes.clone();
+    tidy(&mut h);
+    assert!(overlay(&mut h).texts.is_empty(), "{:?}", typed(&mut h));
+    assert_eq!(overlay(&mut h).strokes, before);
+}
+
+#[test]
+fn writing_either_side_of_a_snapped_fraction_bar_stays_as_ink() {
+    let mut h = writer();
+    ink(&mut h, &write("12", pos2(300.0, 300.0), SIZE, 8));
+    ink(&mut h, &write("45", pos2(300.0, 400.0), SIZE, 9));
+    let o = overlay(&mut h);
+    o.set_tool(Tool::Shape);
+    o.shape_kind = ShapeKind::Line;
+    drag(&mut h, pos2(290.0, 320.0), pos2(390.0, 320.0));
+    assert_eq!(overlay(&mut h).shapes.len(), 1);
+    tidy(&mut h);
+    assert!(overlay(&mut h).texts.is_empty(), "{:?}", typed(&mut h));
+}
+
+#[test]
+fn highlighter_shapes_and_two_colour_lines_are_left_alone() {
+    let mut h = writer();
+    overlay(&mut h).set_tool(Tool::Highlighter);
+    ink(&mut h, &write("45", pos2(300.0, 300.0), SIZE, 10));
+    tidy(&mut h);
+    assert!(overlay(&mut h).texts.is_empty());
+    assert_eq!(overlay(&mut h).notice_for_test(), Some("No pen writing to tidy"));
+
+    overlay(&mut h).clear();
+    overlay(&mut h).set_tool(Tool::Pen);
+    ink(&mut h, &write("45", pos2(300.0, 300.0), SIZE, 10));
+    overlay(&mut h).ink_is_shape_for_test();
+    tidy(&mut h);
+    assert!(overlay(&mut h).texts.is_empty());
+
+    overlay(&mut h).clear();
+    let line = write("45", pos2(300.0, 300.0), SIZE, 10);
+    let (first, rest) = line.split_at(1);
+    ink(&mut h, first);
+    overlay(&mut h).pen_colour = egui::Color32::BLUE;
+    ink(&mut h, rest);
+    tidy(&mut h);
+    assert!(overlay(&mut h).texts.is_empty(), "{:?}", typed(&mut h));
+    assert_eq!(overlay(&mut h).strokes.len(), line.len());
+}
+
+#[test]
+fn both_erasers_and_a_flat_hand_remove_typed_text() {
+    for mode in [EraseMode::Pixel, EraseMode::Stroke] {
+        let mut h = writer();
+        two_lines(&mut h);
+        tidy(&mut h);
+        let at = overlay(&mut h).texts[1].area.center();
+        let o = overlay(&mut h);
+        o.erase_mode = mode;
+        o.erase_at(pos2(1100.0, 700.0));
+        assert_eq!(o.texts.len(), 2, "a miss leaves it");
+        o.erase_at(at);
+        assert_eq!(typed(&mut h), ["12 + 3"], "{mode:?}");
+        // Undo brings back only what was not rubbed out.
+        let o = overlay(&mut h);
+        o.undo();
+        assert!(o.texts.is_empty() && o.strokes.iter().flat_map(|s| s.points.iter()).all(|p| p.y < 350.0));
+    }
+    let mut h = writer();
+    two_lines(&mut h);
+    tidy(&mut h);
+    let at = overlay(&mut h).texts[0].area.center();
+    overlay(&mut h).palm_wipe(Some(at));
+    assert_eq!(typed(&mut h), ["45"]);
+}
+
+#[test]
+fn typed_text_clears_and_stays_with_its_slide_and_board() {
+    let mut h = writer();
+    overlay(&mut h).on_slide_change(0);
+    two_lines(&mut h);
+    tidy(&mut h);
+    let o = overlay(&mut h);
+    o.set_whiteboard(true);
+    assert!(o.texts.is_empty(), "the board has its own marks");
+    o.set_whiteboard(false);
+    assert_eq!(o.texts.len(), 2);
+    o.on_slide_change(1);
+    assert!(o.texts.is_empty());
+    o.on_slide_change(0);
+    assert_eq!(o.texts.len(), 2);
+    o.clear();
+    assert!(o.texts.is_empty() && o.strokes.is_empty());
+}
+
+#[test]
+fn the_tidy_button_waits_for_training_and_then_works() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).open_palette();
+    overlay(&mut h).set_tool(Tool::Pen);
+    h.run_steps(3);
+    assert_eq!(overlay(&mut h).tidy_ready, TidyReady::Untrained);
+    ink(&mut h, &write("45", pos2(500.0, 300.0), SIZE, 11));
+    h.get_by_label("Tidy writing").click();
+    h.run_steps(3);
+    assert!(overlay(&mut h).texts.is_empty(), "disabled until trained");
+
+    h.state_mut().run("handwriting.import", json!({"json": trained().to_json()})).unwrap();
+    h.run_steps(3);
+    assert_eq!(overlay(&mut h).tidy_ready, TidyReady::Ready);
+    h.get_by_label("Tidy writing").click();
+    h.run_steps(3);
+    assert_eq!(typed(&mut h), ["45"]);
+    assert_eq!(slide(&h), Some(0), "the press did not turn the page");
+    h.run_steps(300);
+    assert_eq!(overlay(&mut h).notice_for_test(), None, "the message goes away");
+}
+
+#[test]
+#[ignore = "writes pictures for review; set TIDY_SHOTS"]
+fn look_at_tidy() {
+    let Ok(dir) = std::env::var("TIDY_SHOTS") else { return };
+    for (name, board) in [("white", crate::maths::teacher_overlay::Board::White), ("black", crate::maths::teacher_overlay::Board::Black)] {
+        let mut h = writer();
+        overlay(&mut h).set_board_kind(board);
+        overlay(&mut h).set_whiteboard(true);
+        overlay(&mut h).set_tool(Tool::Pen);
+        let working = write("12 + 3 = 15", pos2(200.0, 250.0), SIZE, 1);
+        ink(&mut h, &working);
+        ink(&mut h, &write("(4 × 5) ÷ 2", pos2(200.0, 420.0), SIZE, 2));
+        ink(&mut h, &write("cos x", pos2(200.0, 590.0), SIZE, 3));
+        overlay(&mut h).open_palette();
+        h.run_steps(3);
+        h.render().unwrap().save(format!("{dir}/{name}-before.png")).unwrap();
+        tidy(&mut h);
+        // The writing again, faintly and just below, to compare size and line.
+        overlay(&mut h).set_tool(Tool::Highlighter);
+        ink(&mut h, &working);
+        h.run_steps(3);
+        h.render().unwrap().save(format!("{dir}/{name}-after.png")).unwrap();
+        for (size, w, wide) in [("phone", 390.0, 844.0), ("board", 960.0, 540.0)] {
+            for (state, import) in [("untrained", false), ("ready", true)] {
+                let mut h = harness();
+                h.set_size(egui::vec2(w, wide));
+                if import {
+                    h.state_mut().run("handwriting.import", json!({"json": trained().to_json()})).unwrap();
+                }
+                teacher(&mut h);
+                overlay(&mut h).set_board_kind(board);
+                overlay(&mut h).set_whiteboard(true);
+                overlay(&mut h).open_palette();
+                overlay(&mut h).set_tool(Tool::Pen);
+                overlay(&mut h).options_open = true;
+                h.run_steps(4);
+                h.render().unwrap().save(format!("{dir}/{name}-{size}-{state}.png")).unwrap();
+            }
+        }
+    }
+}

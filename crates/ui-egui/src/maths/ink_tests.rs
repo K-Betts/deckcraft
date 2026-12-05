@@ -9,7 +9,7 @@ use egui::{Pos2, pos2};
 use crate::maths::ink_profile::{Guide, MAX_JSON_BYTES, MAX_POINTS, MAX_SAMPLES, PROFILE_VERSION, Profile};
 use crate::maths::ink_recogniser::{CONFIDENCE_FLOOR, Tidy, leave_one_out, tidy};
 
-type Strokes = Vec<Vec<Pos2>>;
+pub(super) type Strokes = Vec<Vec<Pos2>>;
 
 const TRAINED: &str = "0123457+-×÷=.,()?cCositxyn";
 
@@ -102,7 +102,7 @@ fn width(strokes: &Strokes) -> f32 {
     strokes.iter().flatten().map(|p| p.x).fold(0.0, f32::max)
 }
 
-fn write(text: &str, at: Pos2, size: f32, seed: u32) -> Strokes {
+pub(super) fn write(text: &str, at: Pos2, size: f32, seed: u32) -> Strokes {
     let mut noise = Noise(seed.wrapping_mul(2_654_435_761) | 1);
     let mut x = at.x;
     let mut out = Vec::new();
@@ -119,7 +119,7 @@ fn write(text: &str, at: Pos2, size: f32, seed: u32) -> Strokes {
     out
 }
 
-fn trained() -> Profile {
+pub(super) fn trained() -> Profile {
     let mut profile = Profile::default();
     let guide = Guide { baseline: 300.0, cap_height: 100.0 };
     for (n, c) in TRAINED.chars().enumerate() {

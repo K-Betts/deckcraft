@@ -4,6 +4,9 @@
 
 use egui::{Align2, Color32, CornerRadius, Id, LayerId, Margin, Order, Painter, Pos2, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 
+mod tidy;
+pub use tidy::{TextMark, TidyReady};
+
 /// How far from the eraser centre ink is rubbed out.
 pub const ERASER_RADIUS: f32 = 20.0;
 /// Fingers down at once that count as a flat hand: a palm wipe, whatever tool is selected.
@@ -115,6 +118,8 @@ pub enum Action {
     Exit,
     /// Open the handwriting training screen; the show waits behind it.
     TrainHandwriting,
+    /// "Tidy writing" was pressed: it needs the handwriting profile, which the show holds.
+    TidyWriting,
 }
 
 /// A freehand stroke in screen points. `seq` orders marks so undo removes the newest one.
@@ -124,6 +129,8 @@ pub struct Stroke {
     pub colour: Color32,
     pub width: f32,
     pub is_highlight: bool,
+    /// Part of a tidied or drawn shape, so never read as handwriting.
+    from_shape: bool,
     seq: u64,
 }
 
@@ -308,6 +315,7 @@ struct Dwell {
 struct Parked {
     strokes: Vec<Stroke>,
     shapes: Vec<DrawnShape>,
+    texts: Vec<TextMark>,
     revealer: Option<Revealer>,
 }
 
@@ -315,6 +323,8 @@ pub struct TeacherOverlay {
     pub tool: Tool,
     pub strokes: Vec<Stroke>,
     pub shapes: Vec<DrawnShape>,
+    /// Typed text made from handwriting by "Tidy writing".
+    pub texts: Vec<TextMark>,
     pub pen_colour: Color32,
     pub pen_width: f32,
     /// Hold the pen still to straighten a line or tidy a shape (the Pen only).
@@ -349,6 +359,12 @@ pub struct TeacherOverlay {
     pub options_open: bool,
     /// "Train my handwriting" was pressed in the pen's choices this frame.
     train_requested: bool,
+    /// "Tidy writing" was pressed in the pen's choices this frame.
+    tidy_requested: bool,
+    /// Whether "Tidy writing" can be used (set by the show every frame).
+    pub tidy_ready: TidyReady,
+    /// A short message and when it goes.
+    notice: Option<(String, f64)>,
     /// The maths tools chooser and its transient canvas widgets.
     pub maths_tools_panel: crate::maths::maths_tools::MathsToolsPanel,
     /// The Maths subject pack is on: show its tool group (set every frame by `ui`).
@@ -394,6 +410,7 @@ impl Default for TeacherOverlay {
             tool: Tool::Pointer,
             strokes: vec![],
             shapes: vec![],
+            texts: vec![],
             pen_colour: PEN_COLOURS[0].1,
             pen_width: WIDTHS[1].1,
             snap_shapes: true,
@@ -419,6 +436,9 @@ impl Default for TeacherOverlay {
             palette_open: false,
             options_open: false,
             train_requested: false,
+            tidy_requested: false,
+            tidy_ready: TidyReady::Untrained,
+            notice: None,
             maths_tools_panel: crate::maths::maths_tools::MathsToolsPanel::default(),
             maths: false,
             palette_rect: None,
@@ -470,33 +490,55 @@ impl TeacherOverlay {
         self.dwell.as_ref().is_some_and(|d| d.snapped.is_some())
     }
 
+    /// Add a stroke as the current tool would draw it.
+    #[cfg(test)]
+    pub fn ink_for_test(&mut self, points: &[Pos2]) {
+        let mut s = self.new_stroke(points.first().copied().unwrap_or_default());
+        s.points = points.to_vec();
+        self.strokes.push(s);
+    }
+
+    /// Treat every stroke as a piece of a shape.
+    #[cfg(test)]
+    pub fn ink_is_shape_for_test(&mut self) {
+        for s in &mut self.strokes {
+            s.from_shape = true;
+        }
+    }
+
+    #[cfg(test)]
+    pub fn notice_for_test(&self) -> Option<&str> {
+        self.notice.as_ref().map(|(m, _)| m.as_str())
+    }
+
     fn next_seq(&mut self) -> u64 {
         self.seq += 1;
         self.seq
     }
 
-    /// Remove every stroke and shape (not timers or the revealer).
+    /// Remove every stroke, shape and typed text (not timers or the revealer).
     pub fn clear(&mut self) {
         self.strokes.clear();
         self.shapes.clear();
+        self.texts.clear();
         self.draft = None;
     }
 
-    /// Remove the newest stroke or shape.
+    /// Remove the newest mark. If that is typed text, the handwriting it replaced comes back,
+    /// along with everything else the same press of "Tidy writing" replaced.
     pub fn undo(&mut self) {
-        let s = self.strokes.iter().map(|s| s.seq).max();
-        let h = self.shapes.iter().map(|s| s.seq).max();
-        match (s, h) {
-            (Some(a), Some(b)) if b > a => {
-                self.shapes.pop();
-            }
-            (Some(_), _) => {
-                self.strokes.pop();
-            }
-            (None, Some(_)) => {
-                self.shapes.pop();
-            }
-            (None, None) => {}
+        let newest = self.strokes.iter().map(|s| s.seq).chain(self.shapes.iter().map(|s| s.seq)).chain(self.texts.iter().map(|t| t.seq)).max();
+        let Some(newest) = newest else { return };
+        if self.texts.iter().any(|t| t.seq == newest) {
+            let (undone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.texts).into_iter().partition(|t| t.seq == newest);
+            self.texts = kept;
+            self.strokes.extend(undone.into_iter().flat_map(|t| t.strokes));
+            // Back where they were in the order they were written.
+            self.strokes.sort_by_key(|s| s.seq);
+        } else if let Some(i) = self.strokes.iter().rposition(|s| s.seq == newest) {
+            self.strokes.remove(i);
+        } else if let Some(i) = self.shapes.iter().rposition(|s| s.seq == newest) {
+            self.shapes.remove(i);
         }
     }
 
@@ -511,8 +553,12 @@ impl TeacherOverlay {
             return;
         }
         if let Some(from) = from {
-            let saved =
-                Parked { strokes: std::mem::take(&mut self.strokes), shapes: std::mem::take(&mut self.shapes), revealer: self.revealer.take() };
+            let saved = Parked {
+                strokes: std::mem::take(&mut self.strokes),
+                shapes: std::mem::take(&mut self.shapes),
+                texts: std::mem::take(&mut self.texts),
+                revealer: self.revealer.take(),
+            };
             self.parked.insert(from, saved);
         } else {
             self.clear();
@@ -520,9 +566,11 @@ impl TeacherOverlay {
         }
         self.draft = None;
         self.revealer_drag = false;
+        self.notice = None;
         if let Some(back) = self.parked.remove(&to) {
             self.strokes = back.strokes;
             self.shapes = back.shapes;
+            self.texts = back.texts;
             self.revealer = back.revealer;
         }
     }
@@ -539,8 +587,10 @@ impl TeacherOverlay {
         self.board_marks = Parked {
             strokes: std::mem::replace(&mut self.strokes, other.strokes),
             shapes: std::mem::replace(&mut self.shapes, other.shapes),
+            texts: std::mem::replace(&mut self.texts, other.texts),
             revealer: std::mem::replace(&mut self.revealer, other.revealer),
         };
+        self.notice = None;
         self.whiteboard = on.then_some(self.board_kind);
         self.board_choice = on;
         self.options_open = on;
@@ -630,6 +680,8 @@ impl TeacherOverlay {
     /// strokes are split around the gap; a touched shape becomes strokes first. In stroke mode
     /// whatever is touched goes whole.
     pub fn erase_with(&mut self, p: Pos2, radius: f32) {
+        // Typed text goes a whole line at a touch, whichever eraser it is.
+        self.texts.retain(|t| t.area.distance_to_pos(p) > radius);
         if self.erase_mode == EraseMode::Stroke {
             self.strokes.retain(|s| !near_polyline(&s.points, p, radius));
             self.shapes.retain(|s| !s.outlines().iter().any(|o| near_polyline(o, p, radius)));
@@ -640,7 +692,7 @@ impl TeacherOverlay {
         self.shapes = kept;
         for s in touched {
             for o in s.outlines() {
-                self.strokes.push(Stroke { points: o, colour: s.colour, width: s.width, is_highlight: false, seq: s.seq });
+                self.strokes.push(Stroke { points: o, colour: s.colour, width: s.width, is_highlight: false, from_shape: true, seq: s.seq });
             }
         }
         let mut out = Vec::with_capacity(self.strokes.len());
@@ -690,7 +742,7 @@ impl TeacherOverlay {
         let (colour, width, is_highlight) =
             if self.tool == Tool::Highlighter { (self.highlight_colour, HIGHLIGHT_WIDTH, true) } else { (self.pen_colour, self.pen_width, false) };
         let width = width * self.ink_scale;
-        Stroke { points: vec![at], colour, width, is_highlight, seq }
+        Stroke { points: vec![at], colour, width, is_highlight, from_shape: false, seq }
     }
 
     fn new_shape(&mut self, at: Pos2) -> DrawnShape {
@@ -749,6 +801,7 @@ impl TeacherOverlay {
         if let Some(c) = self.palm_now {
             painter.circle_stroke(c, PALM_RADIUS, egui::Stroke::new(2.0, Color32::WHITE));
         }
+        self.paint_notice(&ctx, &painter, full, now);
         self.hit_rects.clear();
         if self.palette_open {
             self.palette(&ctx, full, &mut actions);
@@ -756,6 +809,11 @@ impl TeacherOverlay {
             if std::mem::take(&mut self.train_requested) {
                 self.options_open = false;
                 actions.push(Action::TrainHandwriting);
+                ctx.request_repaint();
+            }
+            if std::mem::take(&mut self.tidy_requested) {
+                self.options_open = false;
+                actions.push(Action::TidyWriting);
                 ctx.request_repaint();
             }
         } else {
@@ -1000,6 +1058,9 @@ impl TeacherOverlay {
     }
 
     fn paint(&self, p: &Painter, full: Rect, hover: Option<Pos2>) {
+        for t in &self.texts {
+            tidy::paint_text(p, t);
+        }
         for s in &self.strokes {
             paint_stroke(p, s);
         }
@@ -1155,6 +1216,14 @@ impl TeacherOverlay {
                     self.snap_shapes = !self.snap_shapes;
                 }
                 if self.tool == Tool::Pen {
+                    let label = egui::RichText::new("Tidy writing").color(Color32::WHITE);
+                    let button =
+                        egui::Button::new(label).fill(RAISED).corner_radius(CornerRadius::same(12)).min_size(vec2(TOUCH_TARGET, TOUCH_TARGET));
+                    let ready = self.tidy_ready;
+                    let resp = ui.add_enabled(ready == TidyReady::Ready, button).on_hover_text(ready.tip()).on_disabled_hover_text(ready.tip());
+                    if resp.clicked() {
+                        self.tidy_requested = true;
+                    }
                     let label = egui::RichText::new("Train my handwriting").color(Color32::WHITE);
                     let train =
                         egui::Button::new(label).fill(RAISED).corner_radius(CornerRadius::same(12)).min_size(vec2(TOUCH_TARGET, TOUCH_TARGET));
@@ -1550,7 +1619,7 @@ fn snapped_draft(s: &Stroke, snap: crate::maths::shape_snap::Snap) -> Draft {
                 points.extend((0..steps).map(|k| a.lerp(b, k as f32 / steps as f32)));
             }
             points.extend(corners.first().copied());
-            Draft::Stroke(Stroke { points, colour: s.colour, width: s.width, is_highlight: false, seq: s.seq })
+            Draft::Stroke(Stroke { points, colour: s.colour, width: s.width, is_highlight: false, from_shape: true, seq: s.seq })
         }
     }
 }
