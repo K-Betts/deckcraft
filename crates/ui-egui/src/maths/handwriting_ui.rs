@@ -25,6 +25,8 @@ const BOX_MAX: f32 = 440.0;
 /// Ink smaller than this (in cap heights) is a stray touch unless a dot was asked for.
 const STRAY: f32 = 0.12;
 const BUTTON_HEIGHT: f32 = 48.0;
+/// Room for two lines of guidance or a message.
+const NOTE_HEIGHT: f32 = 36.0;
 const CELL: f32 = 56.0;
 /// Confused pairs listed after an accuracy check.
 const CONFUSIONS_SHOWN: usize = 6;
@@ -123,6 +125,12 @@ impl Training {
     /// Samples written so far for `symbol`, counting a retrain from nothing.
     fn written(&self, profile: &Profile, symbol: char) -> usize {
         if self.replacing == Some(symbol) { 0 } else { profile.samples(symbol).len() }
+    }
+
+    /// Write `symbol` again from nothing, however many samples it has.
+    pub(crate) fn retrain(&mut self, profile: &Profile, symbol: char) {
+        self.choose(profile, symbol);
+        self.replacing = Some(symbol);
     }
 
     /// Ask for `symbol` next; one that already has its samples is written afresh.
@@ -358,7 +366,13 @@ fn write_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training, compact:
         Some((m, false)) => (m.as_str(), t.text_dim),
         None => ("Write it as you would on the board, sitting on the solid line.", t.text_dim),
     };
-    ui.label(RichText::new(text).color(colour));
+    // Always the same height, however the words wrap: the box below must not move or change size
+    // when a message gives way to the hint, which happens as the finger goes down.
+    let (note, _) = ui.allocate_exact_size(vec2(ui.available_width(), NOTE_HEIGHT), Sense::hover());
+    // A child that takes no room of its own: only the fixed slot above counts.
+    let mut slot = ui.new_child(UiBuilder::new().max_rect(note).layout(Layout::top_down(Align::Min)));
+    slot.set_clip_rect(note.intersect(ui.clip_rect()));
+    slot.add(egui::Label::new(RichText::new(text).color(colour)).wrap());
 
     let rows = if compact { 2.0 } else { 1.0 };
     let buttons = rows * BUTTON_HEIGHT + rows * ui.spacing().item_spacing.y + 8.0;
@@ -539,6 +553,7 @@ fn symbols_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training) -> Aft
         training.check = Check::Done { revision, result: leave_one_out(app.maths.handwriting.profile(), CONFUSIONS_SHOWN) };
     }
     let mut chosen = None;
+    let mut afresh = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let profile = app.maths.handwriting.profile();
         if let Some((m, error)) = &training.message {
@@ -571,7 +586,7 @@ fn symbols_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training) -> Aft
                                 .size(15.0),
                         );
                         if button(ui, &format!("Retrain {}", c.written), Look::Quiet, true, 110.0).clicked() {
-                            chosen = Some(c.written);
+                            afresh = Some(c.written);
                         }
                     });
                 }
@@ -619,11 +634,16 @@ fn symbols_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training) -> Aft
             }
         });
     });
-    if let Some(symbol) = chosen {
+    if let Some(symbol) = afresh.or(chosen) {
         if UPPERCASE.contains(symbol) {
             training.capitals = true;
         }
-        training.choose(app.maths.handwriting.profile(), symbol);
+        let profile = app.maths.handwriting.profile();
+        if afresh.is_some() {
+            training.retrain(profile, symbol);
+        } else {
+            training.choose(profile, symbol);
+        }
         ui.ctx().request_repaint();
     }
     after

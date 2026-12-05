@@ -205,7 +205,7 @@ fn the_accuracy_check_runs_only_when_asked_and_names_a_confused_symbol() {
     // The same shapes under two symbols can only be confused.
     let mut p = Profile::default();
     for c in ['2', '7'] {
-        for j in 0..SAMPLES_WANTED {
+        for j in 0..SAMPLES_WANTED - 1 {
             let s = vec![pos2(0.0, -100.0), pos2(60.0 + j as f32, -100.0), pos2(20.0, 0.0)];
             p.add_sample(c, &[s], Guide { baseline: 0.0, cap_height: 100.0 });
         }
@@ -220,6 +220,7 @@ fn the_accuracy_check_runs_only_when_asked_and_names_a_confused_symbol() {
     h.get_by_label_contains("Your 2 is sometimes read as 7");
     press(&mut h, "Retrain 2");
     assert_eq!(current(&h), Some('2'));
+    h.get_by_label("Sample 1 of 5");
 }
 
 #[test]
@@ -467,4 +468,36 @@ fn look_at_handwriting_training() {
             }
         }
     }
+}
+
+/// Putting the finger down swaps a one-line message for the longer hint, which wraps on a narrow
+/// screen: that must not resize the box and throw the new stroke away.
+#[test]
+fn a_stroke_started_after_a_message_survives_on_a_narrow_screen() {
+    let (mut h, _) = harness_with(Services::default(), vec2(375.0, 667.0));
+    open(&mut h);
+    for _ in 0..SAMPLES_WANTED {
+        write(&mut h, &ONE);
+        press(&mut h, "Next");
+    }
+    h.get_by_label("Saved 0.");
+    let before = pad(&h);
+    write(&mut h, &ONE);
+    h.run_steps(3);
+    assert_eq!(pad(&h), before);
+    press(&mut h, "Next");
+    assert_eq!(samples(&h, '1'), 1);
+    let kept = h.state().maths.handwriting.profile().samples('1')[0].strokes();
+    assert!(kept.len() == 1 && kept[0].len() > 5, "the whole stroke was kept: {kept:?}");
+}
+
+#[test]
+fn the_command_palette_offers_training_but_not_deleting() {
+    let listed: Vec<&str> = crate::UI_COMMANDS
+        .iter()
+        .filter(|c| !deckcraft_engine::cmd::needs_arguments(c.3))
+        .map(|c| c.0)
+        .filter(|id| id.starts_with("handwriting."))
+        .collect();
+    assert_eq!(listed, ["handwriting.train", "handwriting.export", "handwriting.import"]);
 }
