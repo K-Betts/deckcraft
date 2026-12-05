@@ -332,7 +332,7 @@ fn write_page(ui: &mut Ui, app: &mut SlideApp, training: &mut Training, compact:
     let wanted = order(training.capitals).count();
     let done = order(training.capitals).filter(|&c| profile.samples(c).len() >= SAMPLES_WANTED).count();
     let Some(symbol) = training.current(profile) else {
-        finished(ui, training, done, wanted);
+        finished(ui, training, done, wanted, !app.maths.handwriting.is_unsaved());
         return;
     };
     let have = training.written(profile, symbol);
@@ -527,11 +527,12 @@ fn writing_box(ui: &mut Ui, training: &mut Training, pad: Rect) {
     }
 }
 
-fn finished(ui: &mut Ui, training: &mut Training, done: usize, wanted: usize) {
+fn finished(ui: &mut Ui, training: &mut Training, done: usize, wanted: usize, saved: bool) {
     let t = Tokens::get(ui.ctx());
     ui.add_space(24.0);
     ui.label(RichText::new("That is every symbol").font(theme::bold(22.0)).color(t.text));
-    ui.label(RichText::new(format!("{done} of {wanted} symbols have {SAMPLES_WANTED} samples. Everything is saved.")).color(t.text).size(16.0));
+    let kept = if saved { " Everything is saved." } else { "" };
+    ui.label(RichText::new(format!("{done} of {wanted} symbols have {SAMPLES_WANTED} samples.{kept}")).color(t.text).size(16.0));
     ui.add_space(16.0);
     if button(ui, "See how well it reads", Look::Main, true, 220.0).clicked() {
         training.page = Page::Symbols;

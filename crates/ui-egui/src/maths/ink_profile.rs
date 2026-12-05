@@ -205,9 +205,9 @@ impl Profile {
         serde_json::to_string(&Stored { version: PROFILE_VERSION, symbols: &self.symbols }).unwrap_or_default()
     }
 
-    /// Read a stored profile. `None` if the text is not a profile, is too long or comes from a
-    /// newer version (so the caller can keep it rather than overwrite it). Damaged samples inside
-    /// an otherwise good profile are left out.
+    /// Read a stored profile. `None` if the text is not a profile, is too long, comes from a
+    /// newer version or holds symbols of which nothing is usable (so the caller can keep it
+    /// rather than overwrite it). Damaged samples inside an otherwise good profile are left out.
     pub fn from_json(text: &str) -> Option<Profile> {
         if text.len() > MAX_JSON_BYTES {
             return None;
@@ -217,6 +217,7 @@ impl Profile {
             return None;
         }
         let mut profile = Profile::default();
+        let stored = !loaded.symbols.is_empty();
         for (key, value) in loaded.symbols {
             let mut chars = key.chars();
             let (Some(symbol), None) = (chars.next(), chars.next()) else { continue };
@@ -230,6 +231,7 @@ impl Profile {
                 }
             }
         }
-        Some(profile)
+        // Something was stored and none of it can be used: refuse, so that it is not written over.
+        (!stored || !profile.is_empty()).then_some(profile)
     }
 }

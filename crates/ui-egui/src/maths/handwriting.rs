@@ -158,7 +158,11 @@ impl SlideApp {
         if hw.locked || hw.revision == hw.tried {
             return;
         }
-        let Some(keep) = self.services.maths.keep_handwriting.as_mut() else { return };
+        let Some(keep) = self.services.maths.keep_handwriting.as_mut() else {
+            hw.tried = hw.revision;
+            hw.save_error = Some("there is nowhere to store it here".into());
+            return;
+        };
         hw.tried = hw.revision;
         let text = hw.stored_text();
         match keep(text.as_deref()) {

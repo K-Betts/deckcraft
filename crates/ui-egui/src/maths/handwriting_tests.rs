@@ -501,3 +501,65 @@ fn the_command_palette_offers_training_but_not_deleting() {
         .collect();
     assert_eq!(listed, ["handwriting.train", "handwriting.export", "handwriting.import"]);
 }
+
+/// The keys a teacher's habits might send while training.
+fn habitual_keys(h: &mut Harness) {
+    for (key, modifiers) in [
+        (Key::Z, Modifiers::COMMAND),
+        (Key::A, Modifiers::COMMAND),
+        (Key::Delete, Modifiers::NONE),
+        (Key::Backspace, Modifiers::NONE),
+        (Key::N, Modifiers::COMMAND),
+        (Key::M, Modifiers::COMMAND),
+        (Key::D, Modifiers::COMMAND),
+        (Key::ArrowRight, Modifiers::NONE),
+        (Key::Space, Modifiers::NONE),
+        (Key::E, Modifiers::NONE),
+        (Key::F5, Modifiers::NONE),
+    ] {
+        h.key_press_modifiers(modifiers, key);
+        h.run_steps(2);
+    }
+    h.event(Event::Cut);
+    h.event(Event::Paste("pasted".into()));
+    h.event(Event::Text("typed".into()));
+    h.run_steps(3);
+}
+
+#[test]
+fn keys_pressed_while_training_do_not_reach_the_deck_underneath() {
+    let (mut h, _) = harness();
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    h.run_steps(2);
+    let look = |h: &Harness| {
+        let d = h.state().session.active().unwrap();
+        (format!("{:?}", d.doc), d.selection.slide, h.state().show.is_some())
+    };
+    let before = look(&h);
+    open(&mut h);
+    habitual_keys(&mut h);
+    assert!(h.state().maths.training.is_some());
+    assert_eq!(look(&h), before);
+    // The same keys do reach the deck once training is closed.
+    h.state_mut().run("handwriting.train", json!({"on": false})).unwrap();
+    h.run_steps(2);
+    habitual_keys(&mut h);
+    assert_ne!(look(&h), before);
+}
+
+#[test]
+fn a_host_with_nowhere_to_store_says_so_instead_of_claiming_it_saved() {
+    let mut app = SlideApp::new(Session::new(), Services::default());
+    let stroke = vec![pos2(0.0, -10.0), pos2(0.0, 0.0)];
+    assert!(app.maths.handwriting.add_sample('1', &[stroke], Guide { baseline: 0.0, cap_height: 10.0 }));
+    app.keep_handwriting();
+    assert!(app.maths.handwriting.is_unsaved());
+    assert!(app.maths.handwriting.save_error().is_some());
+}
+
+#[test]
+fn stored_handwriting_with_no_usable_sample_locks_rather_than_being_written_over() {
+    let mut app = SlideApp::new(Session::new(), Services::default());
+    app.maths.handwriting.load(r#"{"version":1,"symbols":{"a":["x",[[0]]],"b":7}}"#);
+    assert!(app.maths.handwriting.is_locked());
+}
