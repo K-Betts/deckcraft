@@ -1361,3 +1361,27 @@ fn look_at_tidy() {
         }
     }
 }
+
+#[test]
+fn a_really_snapped_triangle_is_not_read_as_writing() {
+    let mut h = writer();
+    let tri = rough(&[pos2(400.0, 300.0), pos2(600.0, 600.0), pos2(200.0, 600.0)], true);
+    stroke_then_hold(&mut h, &tri, 45);
+    release(&mut h, *tri.last().unwrap());
+    assert_eq!(overlay(&mut h).strokes.len(), 1);
+    tidy(&mut h);
+    assert_eq!(overlay(&mut h).notice_for_test(), Some("No pen writing to tidy"));
+}
+
+#[test]
+fn the_pieces_of_an_erased_snapped_line_are_not_read_as_writing() {
+    let mut h = writer();
+    let line = rough(&[pos2(300.0, 500.0), pos2(600.0, 512.0)], false);
+    stroke_then_hold(&mut h, &line, 45);
+    release(&mut h, *line.last().unwrap());
+    assert_eq!(overlay(&mut h).shapes.len(), 1);
+    overlay(&mut h).erase_at(pos2(450.0, 506.0));
+    assert_eq!((overlay(&mut h).strokes.len(), overlay(&mut h).shapes.len()), (2, 0));
+    tidy(&mut h);
+    assert_eq!(overlay(&mut h).notice_for_test(), Some("No pen writing to tidy"));
+}
