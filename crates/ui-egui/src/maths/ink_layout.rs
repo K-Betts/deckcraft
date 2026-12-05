@@ -106,7 +106,7 @@ fn same_line(a: &Piece, b: &Piece, height: f32) -> bool {
     let low = a.rect.height().min(b.rect.height());
     let side_by_side = -down >= 0.35 * low.max(0.2 * h) && across < 1.9 * h;
     // Generous on purpose: a power must land in the same line so that the line is left alone.
-    let diagonal = down < 0.3 * h && across < 0.7 * h && across > -0.3 * h;
+    let diagonal = down < 0.08 * h && across < 0.7 * h && across > -0.3 * h;
     // Bars and dots: =, ÷, i, and the bar of a fraction.
     let mark = low < 0.3 * h && across < 0.2 * h && down < 0.6 * h;
     side_by_side || diagonal || mark
@@ -199,6 +199,17 @@ fn is_corner_script(small: Rect, base: Rect) -> bool {
         && (small.center().y < base.min.y + 0.15 * base.height() || small.center().y > base.max.y - 0.15 * base.height())
 }
 
+/// Whether `small` hangs over the middle of `base` like a power written inside a line.
+pub(crate) fn is_raised_within(small: Rect, base: Rect) -> bool {
+    let h = base.height();
+    small.height() < 0.8 * h
+        && small.width() < (3.0 * h).min(0.5 * base.width())
+        && small.center().x > base.min.x
+        && small.center().x < base.max.x
+        && small.max.y < base.center().y
+        && gaps(small, base).1 < 0.45 * h
+}
+
 /// Whether `small` looks like a power or subscript of `base`: a smaller run just to its right,
 /// well above or below its line.
 pub(crate) fn is_script_of(small: Rect, base: Rect) -> bool {
@@ -210,5 +221,7 @@ pub(crate) fn is_script_of(small: Rect, base: Rect) -> bool {
         && down < 0.9 * h
         // At the right-hand end of the base, not another line of writing above or below it.
         && small.center().x > base.max.x - 0.3 * h
+        // A line written underneath starts level with this one; a power starts well along it.
+        && small.min.x > base.center().x
         && (small.max.y < base.center().y || small.min.y > base.center().y)
 }

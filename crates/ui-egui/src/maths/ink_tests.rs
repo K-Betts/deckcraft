@@ -529,3 +529,83 @@ fn random_doodles_are_rarely_taken_for_writing() {
     }
     assert!(typed.len() <= 3, "{typed:?}");
 }
+
+/// Glyphs for digits the usual test profile has not been trained on.
+fn extra_glyph(c: char) -> Strokes {
+    let six = [line(&[(0.45, -0.95), (0.2, -0.85), (0.05, -0.55), (0.02, -0.25)]), arc(0.27, -0.25, 0.25, 0.25, 0.5, -0.5)].concat();
+    match c {
+        '6' => vec![six],
+        // A 9 is a 6 turned upside down: matching must not rotate.
+        '9' => vec![six.iter().map(|p| pos2(0.52 - p.x, -1.0 - p.y)).collect()],
+        '8' => vec![[arc(0.27, -0.75, 0.22, 0.25, 0.25, 1.25), arc(0.27, -0.25, 0.27, 0.25, -0.25, 0.75)].concat()],
+        c => glyph(c),
+    }
+}
+
+fn write_extra(text: &str, seed: u32) -> Strokes {
+    let mut noise = Noise(seed * 31 + 7);
+    let mut x = 40.0;
+    let mut out = Vec::new();
+    for c in text.chars() {
+        let g = extra_glyph(c);
+        out.extend(write_glyph(&g, pos2(x, 400.0), 80.0, &mut noise));
+        x += (width(&g) + 0.2) * 80.0;
+    }
+    out
+}
+
+#[test]
+fn symbols_never_trained_are_not_read_as_something_else() {
+    let p = trained();
+    for text in ["6+4", "9+1", "x=8", "(9)", "12+8", "68", "x=6", "3×9", "y=9x", "8-3=5"] {
+        for seed in 0..6 {
+            let t = read(&write_extra(text, seed), &p, 1.0);
+            assert!(t.lines.is_empty(), "{text} seed {seed}: {:?}", texts(&t));
+        }
+    }
+}
+
+#[test]
+fn six_nine_and_eight_are_told_apart_once_trained() {
+    let mut p = trained();
+    let guide = Guide { baseline: 300.0, cap_height: 100.0 };
+    for c in ['6', '8', '9'] {
+        for k in 0..5 {
+            assert!(p.add_sample(c, &write_glyph(&extra_glyph(c), pos2(50.0, 300.0), 100.0, &mut Noise(k * 77 + c as u32)), guide));
+        }
+    }
+    for text in ["69", "96", "6+9=8", "889"] {
+        assert_eq!(texts(&read(&write_extra(text, 3), &p, 1.0)), vec![text]);
+    }
+}
+
+#[test]
+fn lines_of_working_close_together_are_read_separately() {
+    let p = trained();
+    for pitch in [1.6_f32, 1.8, 2.0] {
+        for seed in 0..5 {
+            let mut strokes = write("2x+3=7", pos2(40.0, 200.0), 70.0, seed + 1);
+            strokes.extend(write("y=2x", pos2(40.0, 200.0 + 70.0 * pitch), 70.0, seed + 20));
+            strokes.extend(write("(x+1)=2", pos2(40.0, 200.0 + 140.0 * pitch), 70.0, seed + 40));
+            assert_eq!(texts(&read(&strokes, &p, 1.0)), vec!["2x+3=7", "y=2x", "(x+1)=2"], "pitch {pitch} seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_power_written_inside_a_line_is_never_dropped_out_of_it() {
+    let p = trained();
+    let mut noise = Noise(777);
+    for k in 0..120_u32 {
+        let base = ["x", "y=x", "3", "7", "n", "2x"][k as usize % 6];
+        let mut strokes = write(base, pos2(60.0, 400.0), 80.0, k);
+        let right = strokes.iter().flatten().map(|p| p.x).fold(0.0, f32::max);
+        let at = pos2(right + 8.0 + 16.0 * noise.next().abs(), 330.0 + 25.0 * noise.next());
+        let power = write(["2", "3", "n"][(k / 6) as usize % 3], at, 38.0, k + 7);
+        let end = power.iter().flatten().map(|p| p.x).fold(0.0, f32::max);
+        strokes.extend(power);
+        strokes.extend(write("+1", pos2(end + 14.0, 400.0), 80.0, k + 9));
+        let t = read(&strokes, &p, 1.0);
+        assert!(t.lines.is_empty(), "{base}, case {k}: {:?}", texts(&t));
+    }
+}

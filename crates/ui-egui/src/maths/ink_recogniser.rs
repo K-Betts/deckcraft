@@ -468,7 +468,9 @@ fn convert(pieces: &[Piece], templates: &[Template], ink_scale: f32) -> Vec<Tidi
     // A small run raised or lowered beside another, and that other, both stay as ink.
     let scripted = |i: usize| {
         let Some(&mine) = boxes.get(i) else { return true };
-        boxes.iter().enumerate().any(|(j, &other)| j != i && (layout::is_script_of(mine, other) || layout::is_script_of(other, mine)))
+        boxes.iter().enumerate().any(|(j, &other)| {
+            j != i && ([(mine, other), (other, mine)].iter().any(|&(a, b)| layout::is_script_of(a, b) || layout::is_raised_within(a, b)))
+        })
     };
     let mut out: Vec<Tidied> = lines
         .iter()

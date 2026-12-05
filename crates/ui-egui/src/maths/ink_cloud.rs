@@ -14,6 +14,10 @@ const POINTS: f32 = 40.0;
 const SIZE_FLOOR: f32 = 0.3;
 /// A stroke smaller than this fraction of the height of the writing is a dot.
 const DOT_SIZE: f32 = 0.16;
+/// Ink further than this (as a share of the character's size) from any ink of the other is stray,
+/// and counts this heavily.
+const STRAY_LIMIT: f32 = 0.16;
+const STRAY_WEIGHT: f32 = 1.0;
 /// How much a point's line direction counts against its position.
 const ANGLE_WEIGHT: f32 = 0.06;
 /// Softens the aspect ratio of very thin characters.
@@ -83,10 +87,12 @@ impl Cloud {
 
     /// The difference in shape, 0 for identical clouds.
     pub(crate) fn shape_cost(&self, other: &Cloud) -> f32 {
-        let (a_mean, a_worst) = one_way(&self.points, &other.points);
-        let (b_mean, b_worst) = one_way(&other.points, &self.points);
+        let (a_mean, a_worst, a_apart) = one_way(&self.points, &other.points);
+        let (b_mean, b_worst, b_apart) = one_way(&other.points, &self.points);
+        // A whole part with no counterpart (the waist of an 8 against a 0) is another symbol.
+        let stray = (a_apart.max(b_apart) - STRAY_LIMIT).max(0.0);
         // The worst point catches a missing or extra part that an average would hide.
-        0.5 * (a_mean + b_mean) + 0.2 * a_worst.max(b_worst)
+        0.5 * (a_mean + b_mean) + 0.2 * a_worst.max(b_worst) + STRAY_WEIGHT * stray
     }
 }
 
@@ -116,19 +122,24 @@ fn add_points(out: &mut Vec<CloudPoint>, stroke: &[Pos2], spacing: f32) {
     }
 }
 
-/// Mean and largest distance from each point of `from` to its nearest point of `to`.
-fn one_way(from: &[CloudPoint], to: &[CloudPoint]) -> (f32, f32) {
+/// Mean and largest difference from each point of `from` to its nearest point of `to`, and the
+/// largest distance in position alone.
+fn one_way(from: &[CloudPoint], to: &[CloudPoint]) -> (f32, f32, f32) {
     let mut sum = 0.0;
     let mut worst = 0.0_f32;
+    let mut apart = 0.0_f32;
     for p in from {
         let mut best = f32::INFINITY;
+        let mut nearest = f32::INFINITY;
         for q in to {
-            let d = (p.at - q.at).length_sq() + ANGLE_WEIGHT * ANGLE_WEIGHT * (p.line - q.line).length_sq();
-            best = best.min(d);
+            let position = (p.at - q.at).length_sq();
+            nearest = nearest.min(position);
+            best = best.min(position + ANGLE_WEIGHT * ANGLE_WEIGHT * (p.line - q.line).length_sq());
         }
         let d = best.sqrt();
         sum += d;
         worst = worst.max(d);
+        apart = apart.max(nearest.sqrt());
     }
-    (sum / from.len().max(1) as f32, worst)
+    (sum / from.len().max(1) as f32, worst, apart)
 }
