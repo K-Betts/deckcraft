@@ -2140,3 +2140,28 @@ fn serbian_runs_draw_the_fonts_serbian_forms() {
     assert_eq!(at(2), b(&face, "sr-Cyrl-RS"), "{family}: the Serbian б");
     assert_eq!(at(6), b(&face, "ru-RU"), "{family}: the Russian б");
 }
+
+/// An equation among words is laid out as wide as it is drawn, but its positions are still the
+/// model's characters, so the cursor and clicks after it land where they should.
+#[test]
+fn positions_after_an_inline_equation_are_the_models() {
+    let (p, mut sh) = setup("", 600.0, 200.0);
+    let math = Run {
+        text: "x²".into(),
+        props: Default::default(),
+        kind: deckcraft_model::text::RunKind::Math { omml: super::equation::to_omml(&super::equation::parse("(x+1+2+3)^2")) },
+    };
+    sh.text = Some(TextBody {
+        paragraphs: vec![Paragraph { runs: vec![Run::new("ab "), math, Run::new(" cd")], ..Default::default() }],
+        ..Default::default()
+    });
+    let l = lay(&p, &sh, 600.0, 200.0);
+    assert_eq!(l.lines.len(), 1);
+    assert_eq!(l.lines[0].end, 8, "3 + 2 + 3 characters, however wide the equation");
+    let x = |ch| l.caret(Pos { para: 0, ch }).unwrap().0;
+    assert!(x(5) - x(3) > x(3) - x(0), "the equation takes its drawn width: {} against {}", x(5) - x(3), x(3) - x(0));
+    let (cx, top, bottom) = l.caret(Pos { para: 0, ch: 7 }).unwrap();
+    assert_eq!(l.hit(Point::new(cx, (top + bottom) / 2.0)).ch, 7);
+    let inside = l.hit(Point::new((x(3) + x(5)) / 2.0, (top + bottom) / 2.0)).ch;
+    assert!(inside == 3 || inside == 5, "a click on the equation lands beside it, not inside: {inside}");
+}
