@@ -244,6 +244,8 @@ pub struct DocState {
     /// The list AutoFormat just started from a typed `* ` or `1. `, so Backspace right after
     /// can put the typed text back.
     pub auto_list: Option<cmd::text::AutoList>,
+    /// The word just turned into an equation, so Backspace can give it back.
+    pub auto_math: Option<cmd::text::AutoMath>,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -273,6 +275,7 @@ impl DocState {
             compare: None,
             last_duplicate: None,
             auto_list: None,
+            auto_math: None,
         }
     }
     pub fn is_dirty(&self) -> bool {
@@ -357,6 +360,8 @@ pub struct Prefs {
     pub ac_fractions: bool,
     pub ac_ordinals: bool,
     pub ac_lists: bool,
+    /// Turn a typed power or square root (`x^2`) into an equation.
+    pub ac_maths: bool,
     /// Your own "replace … with …" entries; they win over the built-in list.
     pub ac_entries: Vec<(String, String)>,
     /// Built-in entries you deleted.
@@ -386,6 +391,7 @@ impl Default for Prefs {
             ac_fractions: true,
             ac_ordinals: true,
             ac_lists: true,
+            ac_maths: true,
             ac_entries: Vec::new(),
             ac_removed: Vec::new(),
             author: "Presenter".into(),
@@ -928,6 +934,8 @@ pub(crate) fn push_undo(st: &mut DocState, e: HistoryEntry) {
 mod soak_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_auto_equation;
 #[cfg(test)]
 mod tests_equation;
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use super::autocorrect::undo_auto_list;
+use super::automath::undo_auto_equation;
 use super::editing::{inherited_aligns, insert_text, promote_rtl_if_needed};
 use super::ime::{composition_range, model_pos, walk_backward, walk_forward};
 use super::layout::{ctx_for, fit_text_box, layout_for, pos_param};
@@ -42,7 +43,7 @@ pub(super) fn insert(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(crate) fn delete_dir(s: &mut Session, dir: &str) -> Result<Value> {
-    if dir == "backward" && undo_auto_list(s)? {
+    if dir == "backward" && (undo_auto_list(s)? || undo_auto_equation(s)?) {
         return ok();
     }
     let dir = dir.to_string();

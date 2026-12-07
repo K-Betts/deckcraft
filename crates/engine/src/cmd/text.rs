@@ -16,6 +16,7 @@ use super::{
 use crate::{DocState, HistoryEntry, Result, Selection, Session, Target, TextSel, push_undo};
 
 mod autocorrect;
+mod automath;
 mod caret;
 mod editing;
 mod formatting;
@@ -24,6 +25,8 @@ mod layout;
 
 use autocorrect::autocorrect_options;
 pub use autocorrect::{AUTOCORRECT, AutoList, correct_word};
+pub use automath::AutoMath;
+use automath::to_equation;
 pub(crate) use caret::{apply_leading_tabs, delete_dir};
 use caret::{delete, delete_surrounding, get, insert, move_caret, select, select_all, select_para, select_word, set};
 use editing::{edit, exit};
@@ -57,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "AutoCorrect Options",
             ["Tools"],
             None,
-            "{on?, twoInitials?, sentenceCaps?, days?, capsLock?, fractions?, ordinals?, lists?: bool, add?: [from, to], remove?: from} → the options and the replacement list",
+            "{on?, twoInitials?, sentenceCaps?, days?, capsLock?, fractions?, ordinals?, lists?, maths?: bool, add?: [from, to], remove?: from} → the options and the replacement list",
             always,
             autocorrect_options
         ),
@@ -82,6 +85,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text} — the input method's result replaces its composition, as one undo step",
             has_text,
             commit
+        ),
+        cmd!(
+            "text.toEquation",
+            "Convert to Equation",
+            ["Insert"],
+            Some("Cmd+Alt+="),
+            "{} — the selected text on one line, read as typed maths (x^2 + 5x, sqrt(2), a/b), becomes an equation",
+            has_text,
+            to_equation
         ),
         cmd!(
             "text.delete",

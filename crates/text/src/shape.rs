@@ -54,6 +54,8 @@ pub(crate) fn shape_para(
     // are (a non-breaking space run, so a line never splits them).
     let single = math_of_paragraph_kind(para);
     let mut inline_math: Vec<(usize, math::MathBox, usize)> = vec![];
+    // The (first character, character count, drawn width) of each of those blanks.
+    let mut blanks: Vec<(usize, usize, f64)> = vec![];
     for run in &para.runs {
         let mut rp = resolve::run(ctx, shape, para, &run.props);
         let mut st = make_style(ctx, &rp, scale, opts.prompt_color);
@@ -73,7 +75,9 @@ pub(crate) fn shape_para(
         let si = styles.len();
         let mut t = t;
         if !single && let Some(b) = inline_math_box(&run.kind, &st) {
-            t = math_blank(&b, &st);
+            // As many characters as the model has, so positions after it are the model's.
+            t = math_blank(run.content().chars().count());
+            blanks.push((text.chars().count(), t.chars().count(), b.w));
             inline_math.push((text.chars().count(), b, si));
         }
         styles.push(st);
@@ -83,11 +87,13 @@ pub(crate) fn shape_para(
     // One display equation of fractions, powers or roots is drawn as maths over blank space as
     // wide as it is; the line is as tall as it needs, and the saved text stays the stand-in.
     let math = math_of_paragraph(para, &styles).map(|(b, si)| {
-        text = math_blank(&b, &styles[si]);
+        text = math_blank(para.char_len());
+        blanks = vec![(0, text.chars().count(), b.w)];
         char_style = vec![si; text.chars().count()];
         (b, si)
     });
-    let cells = shape_cells(ctx, &text, &char_style, &styles, &mut faces, rtl, vertical);
+    let mut cells = shape_cells(ctx, &text, &char_style, &styles, &mut faces, rtl, vertical);
+    widen_blanks(&mut cells, &blanks);
     let lead = para.runs.first().map(|r| resolve::run(ctx, shape, para, &r.props)).unwrap_or_else(|| resolve::run(ctx, shape, para, &para.end_props));
     let lead_style = make_style(ctx, &lead, scale, opts.prompt_color);
     let lead_size = lead_style.size;
@@ -170,6 +176,19 @@ pub(crate) fn run_effects(ctx: &Ctx, r: &RunProps, scale: f64) -> Option<RunEffe
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Give each equation's blank the equation's width, all on its first character; the others are
+/// not boundaries, so no caret or line break falls inside it.
+fn widen_blanks(cells: &mut [Cell], blanks: &[(usize, usize, f64)]) {
+    for &(at, n, w) in blanks {
+        for (k, cell) in cells.iter_mut().enumerate().skip(at).take(n) {
+            cell.adv = if k == at { w } else { 0.0 };
+            cell.boundary = k == at;
+            cell.glyphs.clear();
+            cell.head = at;
+        }
+    }
+}
+
 fn shape_cells(
     ctx: &Ctx,
     text: &str,

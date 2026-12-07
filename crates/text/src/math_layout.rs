@@ -69,11 +69,10 @@ pub(crate) fn inline_math_box(kind: &RunKind, st: &Style) -> Option<math::MathBo
     math::is_complex(&expr).then(|| math::layout(&expr, &st.face, st.size))
 }
 
-/// Non-breaking spaces as wide as the equation `b` in style `st`, which it is drawn over.
-pub(crate) fn math_blank(b: &math::MathBox, st: &Style) -> String {
-    let space = st.face.advance(st.face.glyph_for('\u{a0}')) * st.size / st.face.upem.max(1.0);
-    let n = if space > 0.1 { (b.w / space).ceil().clamp(1.0, 2000.0) as usize } else { 1 };
-    "\u{a0}".repeat(n)
+/// The blank an equation of `chars` characters is drawn over: non-breaking spaces, so a line never
+/// splits it.
+pub(crate) fn math_blank(chars: usize) -> String {
+    "\u{a0}".repeat(chars.max(1))
 }
 
 /// Put an equation's glyphs and bars on the layout, its baseline at (`left`, `baseline`).

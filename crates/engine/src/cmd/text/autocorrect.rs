@@ -1,3 +1,4 @@
+use super::automath::auto_equation;
 use super::{Arc, Result, Session, TextSel, Value, bad, body_mut, body_of, ed, edit_text, json, str_param};
 
 /// Built-in AutoCorrect replacements (common slips and symbols).
@@ -150,6 +151,10 @@ pub(super) fn autocorrect(s: &mut Session, typing: bool) -> Result<()> {
     let Some(body) = body_of(st, &t) else { return Ok(()) };
     let line: Vec<char> = body.paragraphs.get(t.caret.0).map(|p| p.text().chars().collect()).unwrap_or_default();
     let end = t.caret.1;
+    if end == 0 && t.caret.0 > 0 && typing && s.prefs.autocorrect && s.prefs.ac_maths {
+        auto_equation(s)?;
+        return Ok(());
+    }
     if end == 0 || !line.get(end - 1).is_some_and(|c| c.is_whitespace() || ".,;:!?".contains(*c)) {
         return Ok(());
     }
@@ -163,6 +168,12 @@ pub(super) fn autocorrect(s: &mut Session, typing: bool) -> Result<()> {
     if !s.prefs.autocorrect {
         return Ok(());
     }
+    if typing && s.prefs.ac_maths && auto_equation(s)? {
+        return Ok(());
+    }
+    let st = s.doc()?;
+    let Some(body) = body_of(st, &t) else { return Ok(()) };
+    let line: Vec<char> = body.paragraphs.get(t.caret.0).map(|p| p.text().chars().collect()).unwrap_or_default();
     let mut word_end = end - 1;
     let mut start = word_end;
     while start > 0 && line.get(start - 1).is_some_and(|c| !c.is_whitespace()) {
@@ -336,6 +347,7 @@ pub(super) fn autocorrect_options(s: &mut Session, p: &Value) -> Result<Value> {
         ("fractions", &mut pr.ac_fractions),
         ("ordinals", &mut pr.ac_ordinals),
         ("lists", &mut pr.ac_lists),
+        ("maths", &mut pr.ac_maths),
     ] {
         if let Some(v) = p.get(key).and_then(Value::as_bool) {
             *slot = v;
@@ -382,6 +394,6 @@ pub(super) fn autocorrect_options(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({
         "on": pr.autocorrect, "twoInitials": pr.ac_two_initials, "sentenceCaps": pr.ac_sentence_caps,
         "days": pr.ac_days, "capsLock": pr.ac_caps_lock, "fractions": pr.ac_fractions,
-        "ordinals": pr.ac_ordinals, "lists": pr.ac_lists, "entries": list,
+        "ordinals": pr.ac_ordinals, "lists": pr.ac_lists, "maths": pr.ac_maths, "entries": list,
     }))
 }

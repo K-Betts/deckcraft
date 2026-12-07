@@ -53,6 +53,28 @@ fn split_at(p: &mut Paragraph, at: usize) -> usize {
     p.runs.len()
 }
 
+/// The equation `at` falls inside, as its (start, end). An equation is one thing to the cursor
+/// and the delete keys: positions are never left between its characters.
+fn math_around(p: &Paragraph, at: usize) -> Option<(usize, usize)> {
+    let mut pos = 0;
+    for r in &p.runs {
+        let end = pos + r.char_len();
+        if matches!(r.kind, RunKind::Math { .. }) && pos < at && at < end {
+            return Some((pos, end));
+        }
+        pos = end;
+    }
+    None
+}
+
+/// `pos` moved off the inside of an equation, to its end (`forward`) or its start.
+fn outside_math(body: &TextBody, pos: Pos, forward: bool) -> Pos {
+    match body.paragraphs.get(pos.0).and_then(|p| math_around(p, pos.1)) {
+        Some((a, b)) => (pos.0, if forward { b } else { a }),
+        None => pos,
+    }
+}
+
 /// The explicit run properties in effect at `pos` (the run before the caret, or the end mark).
 pub fn props_at(body: &TextBody, pos: Pos) -> RunProps {
     let (pi, ch) = clamp(body, pos);
@@ -61,16 +83,22 @@ pub fn props_at(body: &TextBody, pos: Pos) -> RunProps {
     let mut last = None;
     for r in &p.runs {
         let len = r.char_len();
-        if ch <= acc + len && ch > acc {
-            return r.props.clone();
-        }
-        if acc + len >= ch && ch == 0 {
-            return r.props.clone();
+        if (ch <= acc + len && ch > acc) || (acc + len >= ch && ch == 0) {
+            return beside(r);
         }
         acc += len;
-        last = Some(&r.props);
+        last = Some(r);
     }
-    last.cloned().unwrap_or_else(|| p.end_props.clone())
+    last.map(beside).unwrap_or_else(|| p.end_props.clone())
+}
+
+/// The formatting text typed next to `r` takes: an equation's own maths font stays with it.
+fn beside(r: &Run) -> RunProps {
+    let mut props = r.props.clone();
+    if matches!(r.kind, RunKind::Math { .. }) {
+        props.font = None;
+    }
+    props
 }
 
 /// Insert `text` at `pos` (with `props`, else the props at `pos`). `\n` starts a new paragraph
@@ -79,7 +107,7 @@ pub fn insert(body: &mut TextBody, pos: Pos, text: &str, props: Option<RunProps>
     if body.paragraphs.is_empty() {
         body.paragraphs.push(Paragraph::default());
     }
-    let (pi0, mut ch) = clamp(body, pos);
+    let (pi0, mut ch) = outside_math(body, clamp(body, pos), true);
     let props = props.unwrap_or_else(|| props_at(body, (pi0, ch)));
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     // Work on the paragraph being edited apart from the body, so each new paragraph is pushed to a
@@ -133,6 +161,15 @@ pub fn insert(body: &mut TextBody, pos: Pos, text: &str, props: Option<RunProps>
     (pi, ch)
 }
 
+/// Insert one whole run (an equation) at `pos`.
+pub fn insert_run(body: &mut TextBody, pos: Pos, run: Run) {
+    let (pi, ch) = outside_math(body, clamp(body, pos), true);
+    let Some(p) = body.paragraphs.get_mut(pi) else { return };
+    let i = split_at(p, ch);
+    p.runs.insert(i, run);
+    p.normalize();
+}
+
 /// Delete the range between `a` and `b`; returns the caret at the start.
 pub fn delete(body: &mut TextBody, a: Pos, b: Pos) -> Pos {
     if body.paragraphs.is_empty() {
@@ -142,6 +179,8 @@ pub fn delete(body: &mut TextBody, a: Pos, b: Pos) -> Pos {
     if s == e {
         return s;
     }
+    // A range that cuts into an equation takes all of it.
+    let (s, e) = (outside_math(body, s, false), outside_math(body, e, true));
     if s.0 == e.0 {
         if let Some(p) = body.paragraphs.get_mut(s.0) {
             let end_props = props_of_range(p, s.1);
@@ -429,7 +468,7 @@ pub fn cluster_end(body: &TextBody, pos: Pos) -> Pos {
     for g in text.graphemes(true) {
         end += g.chars().count();
         if end > ch {
-            return (pi, end);
+            return outside_math(body, (pi, end), true);
         }
     }
     char_move(body, pos, true)
@@ -441,14 +480,14 @@ pub fn char_move(body: &TextBody, pos: Pos, forward: bool) -> Pos {
     let n = body.paragraphs.get(pi).map(Paragraph::char_len).unwrap_or(0);
     if forward {
         if ch < n {
-            (pi, ch + 1)
+            outside_math(body, (pi, ch + 1), true)
         } else if pi + 1 < body.paragraphs.len() {
             (pi + 1, 0)
         } else {
             (pi, ch)
         }
     } else if ch > 0 {
-        (pi, ch - 1)
+        outside_math(body, (pi, ch - 1), false)
     } else if pi > 0 {
         (pi - 1, body.paragraphs.get(pi - 1).map(Paragraph::char_len).unwrap_or(0))
     } else {
