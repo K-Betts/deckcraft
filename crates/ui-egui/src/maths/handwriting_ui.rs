@@ -205,7 +205,10 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) -> bool {
     app.keep_handwriting();
     let ctx = ui.ctx().clone();
     let t = Tokens::get(&ctx);
-    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    // Escape reaches us as the window's Cancel when upstream's input pass has taken the key.
+    let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        || craft::ui::runtime::keys::with_window_intents(&ctx, false, |intents| intents.take(craft::ui::runtime::keys::Intent::Cancel));
+    if escape
         && let Some(training) = app.maths.training.as_mut()
         && training.confirm.take().is_none()
     {

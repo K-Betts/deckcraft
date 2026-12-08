@@ -95,6 +95,11 @@ pub(crate) fn ui(app: &mut SlideApp, ui: &mut Ui, bcx: &mut BodyCx<'_>) {
     if out.keep && show.presenter && !show.reading {
         out.keep &= presenter_pass(ui, app, &mut show, &doc, now);
     }
+    // Tab and Shift+Tab reveal and hide lines of working (taken from the raw input, see `take_step_keys`).
+    if let Some(forward) = app.maths.step_key.take().filter(|_| out.keep && !calculator_typing(&show)) {
+        let command = if forward { ShowCommands::StepForward } else { ShowCommands::StepBack };
+        out.keep &= run_command(&mut show, &doc, now, command, ShowWindow::Audience, &pass.zoom);
+    }
     // Typing at the on-screen calculator is not also Enter for the show.
     let typing = calculator_typing(&show);
     // A plain Enter or Escape is the window's, never a shortcut: the page reads the ones nothing else took, last in its

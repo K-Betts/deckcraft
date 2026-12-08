@@ -42,20 +42,18 @@ fn styles_end(h: &Harness<'_, SlideApp>) -> f32 {
 
 #[test]
 fn a_resize_alone_settles_the_styles_row() {
-    // No pointer event follows the resize, so only the app's own frames can bring the row to the new width. The row
-    // scrolls rather than giving up styles (`RibbonFit::Scroll`, a fixed `tiles(6, 2)` strip), so the settled layout
-    // shows in the scroll arrow and in where the styles sit.
+    // No pointer event follows the resize, so only the app's own frames can bring the row to the new width. The maths
+    // edition's ribbon folds groups that do not fit (`RibbonFit::Reduce`) instead of scrolling.
     const NARROW: f32 = 1280.0;
     const WIDE: f32 = 2600.0;
     let mut h = picture_format(NARROW);
     h.run_ok();
-    assert!(inline_styles(&h) > 0, "the row shows styles");
-    assert!(scrolls(&h), "the Picture Format row overflows a {NARROW} px window");
+    let narrow = inline_styles(&h);
     h.set_size(egui::vec2(WIDE, 900.0));
     assert!(h.run_ok().is_some(), "the app settles after a resize");
-    assert!(!scrolls(&h), "the row still scrolls after growing to {WIDE} px");
+    assert!(inline_styles(&h) >= narrow.max(1), "a wide window shows the styles");
     assert!(styles_end(&h) <= WIDE, "every style sits inside the {WIDE} px window");
     h.set_size(egui::vec2(NARROW, 900.0));
     h.run_ok();
-    assert!(scrolls(&h), "the row does not scroll again after shrinking to {NARROW} px");
+    assert_eq!(inline_styles(&h), narrow, "shrinking again settles as before");
 }

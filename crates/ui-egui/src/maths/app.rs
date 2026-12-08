@@ -124,6 +124,10 @@ impl MathsUi {
 
 /// The maths edition's part of the running app (`SlideApp::maths`); none of it is saved here.
 pub struct MathsApp {
+    /// The appearance egui was last styled for ([`SlideApp::style_egui`]).
+    pub styled: Option<theme::Brightness>,
+    /// Tab (`true`) or Shift+Tab pressed in a show, until the show takes it.
+    pub step_key: Option<bool>,
     /// The maths dialog that is open.
     pub dialog: Option<crate::dialogs::maths::Dialog>,
     /// Maths tools available to the current local teacher account.
@@ -147,6 +151,8 @@ pub struct MathsApp {
 impl Default for MathsApp {
     fn default() -> Self {
         MathsApp {
+            styled: None,
+            step_key: None,
             dialog: None,
             tools: Default::default(),
             handwriting: Default::default(),
@@ -264,6 +270,32 @@ impl SlideApp {
         } else {
             self.stash_teacher();
         }
+    }
+
+    /// The maths windows and overlays are plain egui, which upstream's widgets do not style:
+    /// give egui the app's appearance and colours.
+    pub(crate) fn style_egui(&mut self, ctx: &egui::Context) {
+        if self.maths.styled == Some(self.ui.brightness) {
+            return;
+        }
+        ctx.set_theme(if self.ui.brightness == theme::Brightness::Dark { egui::Theme::Dark } else { egui::Theme::Light });
+        theme::apply(ctx, &theme::Tokens::for_brightness(self.ui.brightness));
+        self.maths.styled = Some(self.ui.brightness);
+    }
+
+    /// In a show, Tab and Shift+Tab reveal and hide lines of working. The framework keeps Tab for
+    /// moving focus, so it never reaches the show's commands: take it from the raw input.
+    pub(crate) fn take_step_keys(&mut self, raw: &mut egui::RawInput) {
+        if self.show.is_none() || self.maths.training.is_some() {
+            return;
+        }
+        raw.events.retain(|event| match event {
+            egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } if !modifiers.command && !modifiers.ctrl && !modifiers.alt => {
+                self.maths.step_key = Some(!modifiers.shift);
+                false
+            }
+            _ => true,
+        });
     }
 
     /// A maths dialog or the handwriting screen is up: keys and commands are its own.

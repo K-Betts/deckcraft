@@ -359,6 +359,7 @@ impl SlideApp {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = raw;
+        self.take_step_keys(raw);
         // Before the frame's root appearance is read below.
         self.follow_system_theme(raw.system_theme);
         embed::before_input(ctx, |output| {
@@ -448,6 +449,7 @@ impl SlideApp {
             self.host.clone().install(&ctx);
         }
         let started = crate::now_ms();
+        self.style_egui(&ctx);
         self.media.sync_video_textures(&ctx);
         self.sync_backstage();
         self.keyboard(&ctx);
