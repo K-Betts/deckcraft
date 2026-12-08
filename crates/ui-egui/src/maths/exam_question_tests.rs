@@ -11,15 +11,9 @@ use deckcraft_engine::Session;
 const TWO_STEP: &str = "Y7 Autumn B3 Expressions and equations · S7 Solve 2-step equations";
 
 fn harness() -> egui_kittest::Harness<'static, SlideApp> {
-    let mut app = SlideApp::new(Session::with_new(), Services::default());
-    app.ui.tab = "Insert".into();
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |app| {
+        app.ui.tab = "Insert".into();
+    });
     h.run_steps(3);
     h
 }
@@ -44,12 +38,12 @@ fn the_insert_tab_has_the_exam_buttons_beside_get_ready_with_maths_on() {
     assert!(h.query_by_label_contains("Get Ready").is_some(), "the Get Ready starter stays");
     h.get_by_label_contains("Exam").click();
     h.run_steps(3);
-    assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("examQuestion"));
-    h.state_mut().dialog = None;
+    assert_eq!(h.state().maths.dialog.as_ref().map(|d| d.id.as_str()), Some("examQuestion"));
+    h.state_mut().maths.dialog = None;
     h.run_steps(2);
     h.get_by_label_contains("Library").click();
     h.run_steps(3);
-    assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("examLibrary"));
+    assert_eq!(h.state().maths.dialog.as_ref().map(|d| d.id.as_str()), Some("examLibrary"));
 }
 
 #[test]
@@ -63,7 +57,7 @@ fn the_dialog_inserts_a_bank_question_then_a_blank_one_and_rerolls_in_place() {
     h.run_steps(3);
     let (n, texts) = current(&h);
     assert_eq!(n, before + 1);
-    assert!(h.state().dialog.is_none(), "the dialog closes");
+    assert!(h.state().maths.dialog.is_none(), "the dialog closes");
     let total = texts.iter().find(|(name, _)| name == "Total marks").map(|t| t.1.clone()).unwrap();
     assert!(total.starts_with("(Total for Question 1 is ") && total.ends_with("marks)"), "{total}");
 
@@ -76,7 +70,7 @@ fn the_dialog_inserts_a_bank_question_then_a_blank_one_and_rerolls_in_place() {
     h.run_steps(2);
     h.get_by_label("(a) to (c)").click();
     h.run_steps(2);
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("number".into(), "5".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("number".into(), "5".into());
     h.run_steps(2);
     h.get_by_label("Reroll this slide").click();
     h.run_steps(3);
@@ -91,16 +85,16 @@ fn the_skill_picker_comes_back_to_the_exam_dialog_with_the_skill_and_the_choices
     let mut h = harness();
     h.state_mut().run("app.dialog", json!({"id": "examQuestion"})).unwrap();
     h.run_steps(3);
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("number".into(), "3".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("number".into(), "3".into());
     h.run_steps(2);
     h.query_all_by_label_contains("Any skill").next().unwrap().click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Choose the skill for the exam question").is_some());
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
     h.run_steps(3);
     h.query_all_by_label("Choose").next().unwrap().click();
     h.run_steps(3);
-    let d = h.state().dialog.as_ref().unwrap();
+    let d = h.state().maths.dialog.as_ref().unwrap();
     assert_eq!(d.id, "examQuestion", "back on the Exam Question dialog");
     let field = |k: &str| d.fields.get(k).cloned().unwrap_or_default();
     assert_eq!((field("skill"), field("number")), (TWO_STEP.to_string(), "3".to_string()), "with the skill and what was typed");

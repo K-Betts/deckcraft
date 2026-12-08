@@ -547,7 +547,7 @@ fn the_prefetched_frame_is_the_frame_shown_on_entry() {
     assert_eq!(show.frames.shown_slide(), Some(1));
     let got = show.frames.current_source(ctx).expect("the prefetched slide is shown");
     let got = &got.image;
-    let want = render_frame(&doc, 1, ShowState::timeline(&doc, 1), 0, 0.0, size, vec![], &[], 0, &[], &[], None);
+    let want = render_frame(&doc, 1, ShowState::timeline(&doc, 1), 0, 0.0, size, vec![], vec![], &[], 0, &[], &[], None);
     assert_eq!(got.size, want.size);
     assert_eq!(got.pixels, want.pixels);
 }
@@ -1516,7 +1516,7 @@ fn remote_presenter_uses_the_audience_state_and_closes_with_the_show() {
     let mut session = deckcraft_engine::Session::with_new();
     session.execute("slide.new", &json!({})).unwrap();
     session.execute("slide.new", &json!({})).unwrap();
-    let services = Services { presenter: Some(Box::new(Mock(bridge.clone()))) };
+    let services = Services { presenter: Some(Box::new(Mock(bridge.clone()))), ..Default::default() };
     let mut h = harness_with(session, services, egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)), |_| {});
     h.state_mut().ui.presenter_view = true;
     h.run_steps(3);

@@ -124,14 +124,8 @@ mod tests {
         let mut session = deckcraft_engine::Session::with_new();
         let r = session.execute("slide.practice", &json!({"types": ["y8au1-s01-l1", "y8au1-s01-l2"], "count": 4, "seed": 1, "at": 0})).unwrap();
         let i = r["index"].as_u64().unwrap() as usize;
-        let app = SlideApp::new(session, crate::Services::default());
-        let mut h = egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).with_step_dt(0.25).build_ui_state(
-            |ui, app: &mut SlideApp| {
-                app.logic(ui.ctx());
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut h = crate::test_harness::harness_set_up(session, crate::Services::default(), egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).with_step_dt(0.25), |_| {
+        });
         h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
         h.run_steps(3);
         h.state_mut().start_show(i, false);

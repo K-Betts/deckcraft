@@ -13,15 +13,9 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.go", &json!({"index": 0})).unwrap();
-    let mut app = SlideApp::new(s, Services::default());
-    app.ui.presenter_view = false;
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1000.0, 700.0)).with_step_dt(1.0 / 60.0).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_set_up(s, Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1000.0, 700.0)).with_step_dt(1.0 / 60.0), |app| {
+        app.ui.presenter_view = false;
+    });
     h.run_steps(2);
     h.state_mut().run("app.dialog", json!({"id": "equation"})).unwrap();
     h.run_steps(4);
@@ -29,7 +23,7 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
 }
 
 fn typed(h: &egui_kittest::Harness<'static, SlideApp>) -> String {
-    h.state().dialog.as_ref().and_then(|d| d.fields.get("eq").cloned()).unwrap_or_default()
+    h.state().maths.dialog.as_ref().and_then(|d| d.fields.get("eq").cloned()).unwrap_or_default()
 }
 
 fn type_text(h: &mut egui_kittest::Harness<'static, SlideApp>, s: &str) {
@@ -86,7 +80,7 @@ fn insert_waits_for_the_boxes_then_puts_a_real_equation_on_the_slide() {
     let mut h = harness();
     h.get_by_label("a⁄b").click();
     h.run_steps(3);
-    assert!(h.state().dialog.is_some());
+    assert!(h.state().maths.dialog.is_some());
     assert!(h.get_all_by_label("Insert").last().unwrap().accesskit_node().is_disabled(), "boxes left empty: Insert is off");
     assert!(equation_shape(&h).is_none());
     type_text(&mut h, "1");
@@ -95,7 +89,7 @@ fn insert_waits_for_the_boxes_then_puts_a_real_equation_on_the_slide() {
     assert_eq!(typed(&h), "(1)/(2)");
     h.get_all_by_label("Insert").last().unwrap().click();
     h.run_steps(3);
-    assert!(h.state().dialog.is_none());
+    assert!(h.state().maths.dialog.is_none());
     let shape = equation_shape(&h).expect("the equation is on the slide");
     let run = &shape.text.as_ref().unwrap().paragraphs[0].runs[0];
     assert!(matches!(&run.kind, RunKind::Math { omml } if omml.contains("<m:f>")));
@@ -116,7 +110,7 @@ fn an_equation_on_the_slide_reopens_in_the_dialog_and_updates_in_place() {
     type_text(&mut h, "+1");
     h.get_all_by_label("Update").last().unwrap().click();
     h.run_steps(3);
-    assert!(h.state().dialog.is_none());
+    assert!(h.state().maths.dialog.is_none());
     let d = h.state().session.active().unwrap();
     let all: Vec<_> = d.doc.slides[0].shapes.iter().filter(|s| s.name == "Equation").collect();
     assert_eq!(all.len(), 1, "changed in place, not added again");

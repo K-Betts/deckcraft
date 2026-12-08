@@ -9,7 +9,7 @@ use crate::maths::packs;
 use crate::{Services, SlideApp, UiState};
 
 fn app() -> SlideApp {
-    SlideApp::new(Session::with_new(), Services::default())
+    crate::test_harness::app(Session::with_new(), Services::default())
 }
 
 #[test]

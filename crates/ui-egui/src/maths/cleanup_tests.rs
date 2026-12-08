@@ -5,11 +5,11 @@
 use deckcraft_engine::Session;
 use serde_json::json;
 
-use crate::{Services, SlideApp};
+use crate::Services;
 
 #[test]
 fn community_links_are_off_on_a_fresh_install_and_toggle_by_command() {
-    let mut app = SlideApp::new(Session::with_new(), Services::default());
+    let mut app = crate::test_harness::app(Session::with_new(), Services::default());
     assert!(!app.ui.maths.show_community_links);
     app.run("app.communityLinks", json!({})).unwrap();
     assert!(app.ui.maths.show_community_links);

@@ -143,7 +143,7 @@ mod tests {
 
     use super::super::state_for;
     use super::*;
-    use crate::SlideApp;
+
     use egui::{Pos2, Rect, vec2};
     use serde_json::json;
 
@@ -200,15 +200,9 @@ mod tests {
     #[test]
     fn in_the_show_tab_and_a_click_on_a_line_reveal_it() {
         let (s, id) = reveal_session();
-        let mut app = SlideApp::new(s, crate::Services::default());
-        app.ui.presenter_view = false;
-        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).build_ui_state(
-            |ui, app: &mut SlideApp| {
-                app.logic(ui.ctx());
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness = crate::test_harness::harness_set_up(s, crate::Services::default(), egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)), |app| {
+            app.ui.presenter_view = false;
+        });
         harness.run_steps(3);
         harness.state_mut().start_show(0, false);
         harness.run_steps(3);

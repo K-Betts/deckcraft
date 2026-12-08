@@ -9,6 +9,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
+use craft::host::{Picked, ScriptedFiles};
+use std::sync::Arc;
 use crate::maths::handwriting::{EXPORT_NAME, KeepFn};
 use crate::maths::handwriting_ui::{Page, SAMPLES_WANTED};
 use crate::maths::ink_profile::{Guide, Profile};
@@ -36,15 +38,9 @@ fn harness_with(mut services: Services, size: egui::Vec2) -> (Harness, Kept) {
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.go", &json!({"index": 0})).unwrap();
-    let mut app = SlideApp::new(s, services);
-    app.ui.presenter_view = false;
-    let mut h = egui_kittest::Harness::builder().with_size(size).with_step_dt(1.0 / 60.0).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_set_up(s, services, egui_kittest::Harness::builder().with_size(size).with_step_dt(1.0 / 60.0), |app| {
+        app.ui.presenter_view = false;
+    });
     h.run_steps(3);
     (h, kept)
 }
@@ -333,15 +329,9 @@ fn the_import_command_replaces_the_profile_and_refuses_other_files() {
 #[test]
 fn a_chosen_file_is_imported_only_after_confirming_the_replacement() {
     let file = trained("34", 2).to_json();
-    let services = Services {
-        pick_open: Some(Box::new(|purpose: &str| {
-            assert_eq!(purpose, "handwriting");
-            Some("mine.json".into())
-        })),
-        read: Some(Box::new(move |_: &str| Ok(file.clone().into_bytes()))),
-        ..Default::default()
-    };
-    let (mut h, _) = harness_with(services, vec2(1200.0, 800.0));
+    let files = Arc::new(ScriptedFiles::answering([Picked::Contents(vec![("mine.json".into(), file.into_bytes())])]));
+    let (mut h, _) = harness_with(Services::default(), vec2(1200.0, 800.0));
+    use_files(&mut h, files.clone());
     h.state_mut().maths.handwriting.replace(trained("9", 1));
     h.state_mut().run("handwriting.import", json!({})).unwrap();
     h.run_steps(3);
@@ -352,52 +342,41 @@ fn a_chosen_file_is_imported_only_after_confirming_the_replacement() {
 }
 
 #[test]
-fn a_browser_pick_arrives_through_the_inbox() {
-    let asked = Rc::new(RefCell::new(Vec::new()));
-    let seen = asked.clone();
-    let inbox = crate::Inbox::default();
-    let services = Services {
-        open_async: Some(Box::new(move |purpose: &str, id| seen.borrow_mut().push((purpose.to_string(), id)))),
-        inbox: Some(inbox.clone()),
-        ..Default::default()
-    };
-    let (mut h, _) = harness_with(services, vec2(1200.0, 800.0));
+fn a_pick_answered_later_is_still_imported() {
+    let files = Arc::new(ScriptedFiles::held());
+    let (mut h, _) = harness_with(Services::default(), vec2(1200.0, 800.0));
+    use_files(&mut h, files.clone());
     h.state_mut().run("handwriting.import", json!({})).unwrap();
     h.run_steps(2);
-    let (purpose, id) = asked.borrow().first().cloned().unwrap();
-    assert_eq!(purpose, "handwriting");
+    assert!(files.requests().iter().any(|r| r.purpose == "handwriting"));
     let bytes = trained("7", 2).to_json().into_bytes();
-    inbox.lock().unwrap().push(crate::InboxEvent::File(crate::InboxFile { id, name: EXPORT_NAME.into(), bytes }));
+    assert!(files.answer(Picked::Contents(vec![(EXPORT_NAME.into(), bytes)])).is_some());
     h.run_steps(4);
     assert_eq!(samples(&h, '7'), 2, "nothing to replace, so it is taken at once");
 }
 
 #[test]
-fn export_writes_to_the_chosen_path_or_downloads() {
-    let wrote = Rc::new(RefCell::new(Vec::<(String, Vec<u8>)>::new()));
-    let (a, b) = (wrote.clone(), wrote.clone());
-    let desktop = Services {
-        pick_save: Some(Box::new(|name: &str| Some(format!("/chosen/{name}")))),
-        write: Some(Box::new(move |path: &str, bytes: &[u8]| {
-            a.borrow_mut().push((path.into(), bytes.to_vec()));
-            Ok(())
-        })),
-        ..Default::default()
-    };
-    let web = Services {
-        download: Some(Box::new(move |name: &str, bytes: &[u8]| b.borrow_mut().push((name.into(), bytes.to_vec())))),
-        ..Default::default()
-    };
-    for (services, path) in [(desktop, format!("/chosen/{EXPORT_NAME}")), (web, EXPORT_NAME.to_string())] {
-        let (mut h, _) = harness_with(services, vec2(1200.0, 800.0));
+fn export_writes_to_the_chosen_file_or_downloads() {
+    for browser in [false, true] {
+        let files = ScriptedFiles::new().saving_suggested();
+        let files = Arc::new(if browser { files.in_browser() } else { files });
+        let (mut h, _) = harness_with(Services::default(), vec2(1200.0, 800.0));
+        use_files(&mut h, files.clone());
         assert!(h.state_mut().run("handwriting.export", json!({})).is_err(), "nothing to export yet");
         let p = trained("8", 2);
         h.state_mut().maths.handwriting.replace(p.clone());
         h.state_mut().run("handwriting.export", json!({})).unwrap();
-        let (at, bytes) = wrote.borrow_mut().pop().unwrap();
-        assert_eq!(at, path);
-        assert_eq!(Profile::from_json(std::str::from_utf8(&bytes).unwrap()).unwrap(), p);
+        h.run_steps(3);
+        let at = files.written().pop().expect("a file was written");
+        assert!(at.ends_with(EXPORT_NAME), "{at:?}");
+        assert_eq!(Profile::from_json(std::str::from_utf8(&files.file(&at).unwrap()).unwrap()).unwrap(), p);
     }
+}
+
+/// Gives the window a scripted file service.
+fn use_files(h: &mut Harness, files: Arc<ScriptedFiles>) {
+    let host = h.state().host.clone().with_files(files);
+    h.state_mut().host = host;
 }
 
 #[test]
@@ -494,10 +473,10 @@ fn a_stroke_started_after_a_message_survives_on_a_narrow_screen() {
 
 #[test]
 fn the_command_palette_offers_training_but_not_deleting() {
-    let listed: Vec<&str> = crate::UI_COMMANDS
+    let listed: Vec<&str> = crate::app::catalog::UI_COMMANDS
         .iter()
-        .filter(|c| !deckcraft_engine::cmd::needs_arguments(c.3))
-        .map(|c| c.0)
+        .filter(|c| !deckcraft_engine::cmd::needs_arguments(c.params))
+        .map(|c| c.id)
         .filter(|id| id.starts_with("handwriting."))
         .collect();
     assert_eq!(listed, ["handwriting.train", "handwriting.export", "handwriting.import"]);
@@ -550,7 +529,7 @@ fn keys_pressed_while_training_do_not_reach_the_deck_underneath() {
 
 #[test]
 fn a_host_with_nowhere_to_store_says_so_instead_of_claiming_it_saved() {
-    let mut app = SlideApp::new(Session::new(), Services::default());
+    let mut app = crate::test_harness::app(Session::new(), Services::default());
     let stroke = vec![pos2(0.0, -10.0), pos2(0.0, 0.0)];
     assert!(app.maths.handwriting.add_sample('1', &[stroke], Guide { baseline: 0.0, cap_height: 10.0 }));
     app.keep_handwriting();
@@ -560,7 +539,7 @@ fn a_host_with_nowhere_to_store_says_so_instead_of_claiming_it_saved() {
 
 #[test]
 fn stored_handwriting_with_no_usable_sample_locks_rather_than_being_written_over() {
-    let mut app = SlideApp::new(Session::new(), Services::default());
+    let mut app = crate::test_harness::app(Session::new(), Services::default());
     app.maths.handwriting.load(r#"{"version":1,"symbols":{"a":["x",[[0]]],"b":7}}"#);
     assert!(app.maths.handwriting.is_locked());
 }

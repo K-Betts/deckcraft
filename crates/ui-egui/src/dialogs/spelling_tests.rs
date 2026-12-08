@@ -310,7 +310,7 @@ fn notes_menu_language_dialog_and_repeated_words() {
 
 #[test]
 fn a_deck_that_names_no_language_is_proofed_as_uk_english() {
-    let app = SlideApp::new(Session::with_new(), Services::default());
+    let app = crate::test_harness::app(Session::with_new(), Services::default());
     assert_eq!(crate::dialogs::selected_language(&app).0, "en-GB");
     let mut s = Session::with_new();
     let info = s.execute("review.dictionary", &json!({})).unwrap();

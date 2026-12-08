@@ -44,7 +44,7 @@ pub(crate) fn harness_framed(
     builder: egui_kittest::HarnessBuilder<Framed>,
     frame: impl FnMut(&mut SlideApp, &mut egui::Ui) + 'static,
 ) -> egui_kittest::Harness<'static, Framed> {
-    builder.build_eframe(move |cc| Framed { app: window(cc, session, services, |_| {}), frame: Box::new(frame) })
+    builder.build_eframe(move |cc| Framed { app: window(&cc.egui_ctx, session, services, |_| {}), frame: Box::new(frame) })
 }
 
 /// Builds on the caller's size and clock, allowing shared file scripts or control services.
@@ -54,10 +54,29 @@ pub(crate) fn harness_with(
     builder: egui_kittest::HarnessBuilder<SlideApp>,
     adjust: impl FnOnce(&mut Platform),
 ) -> egui_kittest::Harness<'static, SlideApp> {
-    builder.build_eframe(move |cc| window(cc, session, services, adjust))
+    builder.build_eframe(move |cc| window(&cc.egui_ctx, session, services, adjust))
 }
 
-fn window(cc: &mut eframe::CreationContext<'_>, session: Session, services: Services, adjust: impl FnOnce(&mut Platform)) -> SlideApp {
+/// A window that is never drawn, for tests that only run commands.
+pub(crate) fn app(session: Session, services: Services) -> SlideApp {
+    window(&egui::Context::default(), session, services, |_| {})
+}
+
+/// The production window with the app set up before its first frame.
+pub(crate) fn harness_set_up(
+    session: Session,
+    services: Services,
+    builder: egui_kittest::HarnessBuilder<SlideApp>,
+    set_up: impl FnOnce(&mut SlideApp),
+) -> egui_kittest::Harness<'static, SlideApp> {
+    builder.build_eframe(move |cc| {
+        let mut app = window(&cc.egui_ctx, session, services, |_| {});
+        set_up(&mut app);
+        app
+    })
+}
+
+fn window(ctx: &egui::Context, session: Session, services: Services, adjust: impl FnOnce(&mut Platform)) -> SlideApp {
     {
         let host =
             craft::host::Host::builder(craft::host::AppInfo { id: "deckcraft", name: crate::flavor::app_name(), version: crate::flavor::version() })
@@ -77,7 +96,7 @@ fn window(cc: &mut eframe::CreationContext<'_>, session: Session, services: Serv
             at_exit: None,
         };
         adjust(&mut platform);
-        let mut app = SlideApp::new(&cc.egui_ctx, platform).unwrap_or_else(|error| panic!("test window installation failed: {error}"));
+        let mut app = SlideApp::new(ctx, platform).unwrap_or_else(|error| panic!("test window installation failed: {error}"));
         app.session = session;
         app.services = services;
         let generation = app.catalog.generation().wrapping_add(1);

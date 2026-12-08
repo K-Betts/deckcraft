@@ -766,7 +766,7 @@ mod swap_tests {
 
     #[test]
     fn a_starter_in_the_deck_comes_back_into_the_cards() {
-        let mut app = SlideApp::new(deckcraft_engine::Session::with_new(), crate::Services::default());
+        let mut app = crate::test_harness::app(deckcraft_engine::Session::with_new(), crate::Services::default());
         let mut d = Dialog::new("getReady");
         assert!(!load_starter(&app, &mut d), "a slide that is not a starter loads nothing");
         app.run("slide.getReady", json!({"seed": 4})).unwrap();

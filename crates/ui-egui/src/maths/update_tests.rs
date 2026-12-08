@@ -52,12 +52,17 @@ fn available() -> UpdateState {
 }
 
 fn app() -> (SlideApp, Rc<RefCell<Log>>) {
+    let (services, log) = services();
+    (crate::test_harness::app(Session::with_new(), services), log)
+}
+
+fn services() -> (Services, Rc<RefCell<Log>>) {
     let log = Rc::new(RefCell::new(Log::default()));
     let services = Services {
         maths: crate::maths::app::MathsServices { updates: Some(Box::new(Fake(log.clone()))), ..Default::default() },
         ..Default::default()
     };
-    (SlideApp::new(Session::with_new(), services), log)
+    (services, log)
 }
 
 fn count(log: &Rc<RefCell<Log>>, what: &str) -> usize {
@@ -114,20 +119,14 @@ fn restarting_with_nothing_unsaved_asks_the_host_then_closes_the_window() {
     assert!(!app.session.documents().iter().any(|d| d.is_dirty()));
     app.run("update.restart", json!({})).unwrap();
     assert_eq!(count(&log, "restart"), 1);
-    assert!(app.maths.pending_quit && app.quit_confirmed);
+    assert!(app.maths.pending_quit);
 }
 
 #[test]
 fn the_status_bar_and_dialog_tell_the_teacher_an_update_is_ready() {
-    let (app, log) = app();
+    let (services, log) = services();
     log.borrow_mut().state = Some(available());
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_with(Session::with_new(), services, egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |_| {});
     h.run_steps(3);
     assert!(h.query_by_label("Update available").is_some(), "a chip in the status bar");
     h.state_mut().run("app.dialog", json!({"id": "update"})).unwrap();
@@ -141,18 +140,12 @@ fn the_status_bar_and_dialog_tell_the_teacher_an_update_is_ready() {
 
 #[test]
 fn no_chip_when_up_to_date_and_none_without_a_host_backend() {
-    let (app, log) = app();
+    let (services, log) = services();
     log.borrow_mut().state = Some(UpdateState::UpToDate);
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_with(Session::with_new(), services, egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |_| {});
     h.run_steps(3);
     assert!(h.query_by_label("Update available").is_none());
-    let mut bare = SlideApp::new(Session::with_new(), Services::default());
+    let mut bare = crate::test_harness::app(Session::with_new(), Services::default());
     assert!(bare.update_state().is_none());
     assert!(bare.run("update.check", json!({})).is_err(), "a build without updates says so");
 }

@@ -56,10 +56,15 @@ impl DriveBackend for Fake {
 }
 
 fn app() -> (SlideApp, Rc<RefCell<Log>>) {
+    let (services, log) = services();
+    (crate::test_harness::app(Session::with_new(), services), log)
+}
+
+fn services() -> (Services, Rc<RefCell<Log>>) {
     let log = Rc::new(RefCell::new(Log::default()));
     let services =
         Services { maths: crate::maths::app::MathsServices { drive: Some(Box::new(Fake(log.clone()))), ..Default::default() }, ..Default::default() };
-    (SlideApp::new(Session::with_new(), services), log)
+    (services, log)
 }
 
 #[test]
@@ -149,14 +154,10 @@ fn a_downloaded_deck_opens_and_is_linked_but_not_opened_twice() {
     let _ = std::fs::remove_file(&path);
 }
 
-fn prefs_harness(app: SlideApp) -> egui_kittest::Harness<'static, SlideApp> {
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+fn prefs_harness(services: Services) -> egui_kittest::Harness<'static, SlideApp> {
+    let builder = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+    let mut h = crate::test_harness::harness_with(Session::with_new(), services, builder, |_| {});
+    h.run_steps(2);
     h.state_mut().run("app.preferences", json!({})).unwrap();
     h.run_steps(3);
     h
@@ -165,9 +166,9 @@ fn prefs_harness(app: SlideApp) -> egui_kittest::Harness<'static, SlideApp> {
 #[test]
 fn only_builds_with_drive_offer_the_drive_switch_in_preferences() {
     use egui_kittest::kittest::Queryable;
-    let with = prefs_harness(app().0);
+    let with = prefs_harness(services().0);
     assert!(with.query_by_label_contains("Use Google Drive").is_some());
-    let without = prefs_harness(SlideApp::new(Session::with_new(), Services::default()));
+    let without = prefs_harness(Services::default());
     assert!(without.query_by_label_contains("Use Google Drive").is_none(), "the web version has no Drive, so it does not offer it");
     assert!(without.query_by_label_contains("Maths tools").is_some(), "the rest of Preferences is still there");
 }

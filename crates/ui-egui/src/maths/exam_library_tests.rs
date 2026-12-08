@@ -52,16 +52,10 @@ fn library() -> std::path::PathBuf {
 }
 
 fn harness(dir: Option<&std::path::Path>) -> egui_kittest::Harness<'static, SlideApp> {
-    let mut app = SlideApp::new(Session::with_new(), Services::default());
-    app.ui.maths.exam_library_dir = dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-    app.dialog = Some(crate::dialogs::Dialog::new("examLibrary"));
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)), |app| {
+        app.ui.maths.exam_library_dir = dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+        app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("examLibrary"));
+    });
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.run_steps(4);
     h
@@ -76,16 +70,9 @@ fn without_a_folder_the_dialog_says_what_to_choose() {
     let h = harness(None);
     assert!(h.query_by_label_contains("Choose the folder").is_none(), "no folder picker (the browser): nothing to choose");
     assert!(h.query_by_label_contains("no question library").is_some());
-    let mut app = SlideApp::new(Session::with_new(), Services::default());
-    app.services.maths.pick_folder = Some(Box::new(|_: &str| None));
-    app.dialog = Some(crate::dialogs::Dialog::new("examLibrary"));
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)), |app| {
+                app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("examLibrary"));
+    });
     h.run_steps(4);
     assert!(h.query_by_label_contains("Choose the folder").is_some());
 }
@@ -119,7 +106,7 @@ fn insert_puts_the_question_on_a_new_slide() {
     h.run_steps(3);
     assert_eq!(slides(&h), before + 1);
     assert!(h.query_by_label_contains("Inserted").is_some());
-    assert!(h.state().dialog.is_some(), "the dialog stays open for the next question");
+    assert!(h.state().maths.dialog.is_some(), "the dialog stays open for the next question");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
