@@ -2,15 +2,8 @@
 //! for the UI. The system is written down in `docs/design/design-system.md`; this file is its code.
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Brightness {
-    #[default]
-    Light,
-    Dark,
-}
+pub use crate::state::Brightness;
 
 mod design;
 pub use design::{radius, size, space};

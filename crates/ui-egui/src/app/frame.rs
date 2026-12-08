@@ -23,7 +23,7 @@ impl SlideApp {
             }
         }
         if !due.save.is_empty() {
-            let result = self.session.execute("file.recovery.save", &json!({})).map(|_| ()).map_err(|error| error.to_string());
+            let result = crate::maths::logging::save_recovery_logged(&mut self.session).map(|_| ()).map_err(|error| error.to_string());
             for doc in docs.into_iter().filter(|doc| due.save.contains(&doc.id)) {
                 let _ = autosave.finished(doc.id, doc.revision, result.clone());
             }

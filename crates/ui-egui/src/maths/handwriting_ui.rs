@@ -195,7 +195,7 @@ fn error_colour(t: &Tokens) -> Color32 {
 /// that nothing underneath is drawn or sees the pointer and keys.
 pub fn show(app: &mut SlideApp, ui: &mut Ui) -> bool {
     // A dialog that has to be answered (unsaved changes on quitting) takes the window back.
-    if app.dialog.is_some() {
+    if app.maths.dialog.is_some() {
         app.maths.training = None;
     }
     if app.maths.training.is_none() {

@@ -81,6 +81,7 @@ fn open_request(purpose: &str) -> PickRequest {
         "audio" => request
             .filter("Audio", &["wav", "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc", "caf", "wma", "weba", "mka"]),
         "video" => request.filter("Video", &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
+        "curriculum" | "questions" | "handwriting" => request,
         "theme" => request.filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).filter("Office Theme", &["thmx"]),
         _ => request
             .filter("Presentations", &["deckcraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps"])
@@ -435,6 +436,11 @@ impl SlideApp {
         self.queue_file_pick(purpose, FileOperation::Command { purpose: purpose.into(), command: command.into(), params });
     }
 
+    /// Ask for a text file a maths dialog reads (see `dialogs::maths::take_text`).
+    pub(crate) fn pick_and_apply_text(&mut self, purpose: &'static str) {
+        self.queue_file_pick(purpose, FileOperation::Apply(FilePurpose::MathsText(purpose)));
+    }
+
     fn queue_file_pick(&mut self, purpose: &str, operation: FileOperation) {
         let target = self.capture_file_target();
         let ticket = self.host.files().pick(open_request(purpose));
@@ -610,6 +616,10 @@ impl SlideApp {
     }
 
     fn apply_external_file(&mut self, operation: FileOperation, target: FileTarget, name: &str, bytes: &[u8]) {
+        if let FileOperation::Apply(FilePurpose::MathsText(purpose)) = operation {
+            crate::dialogs::maths::text_arrived(self, purpose, bytes);
+            return;
+        }
         let (cmd, mut params, picture) = match operation {
             FileOperation::Apply(purpose) => {
                 let cmd = match command_for(purpose, name, bytes) {

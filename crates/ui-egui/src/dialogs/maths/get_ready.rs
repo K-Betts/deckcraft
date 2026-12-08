@@ -4,7 +4,7 @@ use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::SlideApp;
-use crate::dialogs::{Dialog, buttons, check};
+use super::{Dialog, buttons, check};
 use crate::theme::{self, Tokens};
 
 /// The skill picker: search the small steps (by name, topic, keyword or year), narrow by year
@@ -256,18 +256,15 @@ pub(super) fn question_bank_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dial
         let msg = import_questions(app, Some(picked));
         d.fields.insert("import".into(), msg);
     }
-    if super::can_pick_text(app) {
-        ui.horizontal(|ui| {
-            if ui.button("Import questions from a file…").on_hover_text("A question file (.json) made for DeckCraft").clicked() {
-                let picked = super::pick_text(app, "questions");
-                let msg = import_questions(app, picked);
-                d.fields.insert("import".into(), msg);
-            }
-            if let Some(m) = d.fields.get("import").filter(|m| !m.is_empty()) {
-                ui.label(egui::RichText::new(m).size(11.0).color(t.text_dim));
-            }
-        });
-    }
+    ui.horizontal(|ui| {
+        if ui.button("Import questions from a file…").on_hover_text("A question file (.json) made for DeckCraft").clicked() {
+            super::pick_text(app, "questions");
+            d.fields.insert("import".into(), String::new());
+        }
+        if let Some(m) = d.fields.get("import").filter(|m| !m.is_empty()) {
+            ui.label(egui::RichText::new(m).size(11.0).color(t.text_dim));
+        }
+    });
     paste_section(app, ui, d);
     ui.separator();
     ui.label(egui::RichText::new("Add a question").font(theme::bold(13.0)));

@@ -2,9 +2,10 @@
 //! are open, so a single-deck session looks as before. Clicking a tab shows that presentation;
 //! its ✕ closes it (asking first when it has unsaved changes).
 
-use egui::{CornerRadius, Rect, Sense, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, Rect, Sense, Ui, pos2, vec2};
 
-use super::{Align2, SlideApp, Tokens, theme};
+use crate::SlideApp;
+use crate::theme::{self, Tokens};
 
 pub const TABS_H: f32 = 30.0;
 const TAB_MIN: f32 = 90.0;
@@ -25,8 +26,10 @@ pub fn doc_tabs(app: &mut SlideApp, ui: &mut Ui) {
     let active = app.session.active_index();
     let mut switch_to = None;
     let mut close = None;
-    egui::Panel::top("doc_tabs").exact_size(TABS_H).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
-        let rect = ui.max_rect().shrink2(vec2(8.0, 2.0));
+    {
+        let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), TABS_H), Sense::hover());
+        ui.painter().rect_filled(strip, CornerRadius::ZERO, t.chrome);
+        let rect = strip.shrink2(vec2(8.0, 2.0));
         let n = labels.len() as f32;
         let w = ((rect.width() - 4.0 * (n - 1.0)) / n).clamp(TAB_MIN, TAB_MAX);
         for (i, (title, dirty)) in labels.iter().enumerate() {
@@ -69,7 +72,7 @@ pub fn doc_tabs(app: &mut SlideApp, ui: &mut Ui) {
                 switch_to = Some(i);
             }
         }
-    });
+    }
     if let Some(i) = close {
         app.session.set_active(i);
         app.close_presentation();

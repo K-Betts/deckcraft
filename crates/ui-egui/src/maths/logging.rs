@@ -23,18 +23,18 @@ impl SlideApp {
             );
         }
     }
+}
 
-    /// Save AutoRecover information, logging how long it took. This runs on the UI thread, so the
-    /// window is frozen for as long as it takes.
-    pub(crate) fn save_recovery_logged(&mut self) -> Result<Value, deckcraft_engine::EngineError> {
-        let t0 = now_ms();
-        let saved = self.session.execute("file.recovery.save", &json!({}));
-        let ms = now_ms() - t0;
-        if ms > SLOW_FRAME_MS {
-            log::warn!("AutoRecover froze the window for {ms:.0} ms ({} presentations open)", self.session.documents().len());
-        } else {
-            log::info!("AutoRecover took {ms:.0} ms");
-        }
-        saved
+/// Save AutoRecover information, logging how long it took. This runs on the UI thread, so the
+/// window is frozen for as long as it takes.
+pub(crate) fn save_recovery_logged(session: &mut deckcraft_engine::Session) -> Result<Value, deckcraft_engine::EngineError> {
+    let t0 = now_ms();
+    let saved = session.execute("file.recovery.save", &json!({}));
+    let ms = now_ms() - t0;
+    if ms > SLOW_FRAME_MS {
+        log::warn!("AutoRecover froze the window for {ms:.0} ms ({} presentations open)", session.documents().len());
+    } else {
+        log::info!("AutoRecover took {ms:.0} ms");
     }
+    saved
 }

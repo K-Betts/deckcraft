@@ -97,12 +97,19 @@ struct PendingFile {
     target: FileTarget,
 }
 
+/// A monotonic clock in milliseconds.
+pub(crate) fn now_ms() -> f64 {
+    craft::platform::clock::monotonic_ms()
+}
+
 /// Measurements exposed by the window's performance display.
 pub struct Perf {
     /// Time spent laying out and painting the app, in milliseconds.
     pub frame_ms: f64,
     /// Time spent rendering the slide picture, in milliseconds.
     pub render_ms: f64,
+    /// When a slow frame was last logged ([`now_ms`]); at most one record a second.
+    slow_logged_ms: f64,
 }
 
 /// Playhead for the in-canvas animation preview.
@@ -257,6 +264,10 @@ pub struct SlideApp {
     pub sorter: sorter::State,
     recent_checked: HashMap<String, bool>,
     pending_files: Vec<PendingFile>,
+    /// Pickers the maths edition is waiting for.
+    picks: Vec<(craft::host::PickId, app::picks::PickDone)>,
+    /// Teacher Mode, Drive, updates, the folding ribbon and the maths dialogs.
+    pub maths: maths::app::MathsApp,
     host_start: Option<u64>,
     store: craft::settings::SettingsStore<settings::DeckSettings>,
     intake: Option<craft::platform::open::FileIntake>,

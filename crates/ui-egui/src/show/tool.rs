@@ -1,5 +1,6 @@
 use super::commands::{ShowCommands, ShowWindow, run_command};
 use super::media::{Pick, Under, media_hit, shapes_under_pointer};
+use super::steps::step_line_at;
 use super::{Blank, Click, LinkJump, Show, ShowZoomInputs};
 use craft::behavior::kurbo::{Point, Size};
 use craft::behavior::{CancelReason, Cursor, CursorIcon, PointerButton};
@@ -241,6 +242,11 @@ impl CanvasTool for ShowTool<'_> {
             self.show.blank = None;
         } else if self.show.finish_transition(now) {
             // The click only finishes the slide's transition (#2084).
+        } else if self.under.as_ref().is_none_or(|under| under.pick.is_none())
+            && let Some((id, line)) = step_line_at(self.show, self.doc, at.x, at.y)
+        {
+            // A line of working in a Reveal Step by Step box shows or hides just that line.
+            self.show.toggle_step(self.doc, id, line);
         } else {
             let none = Under::default();
             match self.show.click_slide(self.doc, self.under.as_ref().unwrap_or(&none), now) {
@@ -263,6 +269,9 @@ impl CanvasTool for ShowTool<'_> {
     /// The canvas routes the arrows to its tool, not to the scope's shortcuts: they run the show commands
     /// that bind them. Enter, Escape and the deletes stay with the show scope.
     fn key(&mut self, key: &ToolKey, cx: &mut ToolContext<'_>) -> bool {
+        if self.show.teacher.as_ref().is_some_and(|t| t.keyboard_captured()) {
+            return false;
+        }
         let command = match key {
             ToolKey::Nudge { direction, mods, .. } if mods.is_none() => {
                 if direction.x > 0.0 || direction.y > 0.0 {

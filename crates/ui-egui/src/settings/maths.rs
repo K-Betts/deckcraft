@@ -2,10 +2,30 @@
 
 use std::path::Path;
 
-use super::{MAX_BYTES, read, write_atomic};
 pub use crate::maths::maths_tools::MathsToolsSettings;
 
 pub const MATHS_TOOLS_FILE: &str = "maths-tools.json";
+
+pub(super) const MAX_BYTES: u64 = 4 << 20;
+
+/// The JSON in `path`, when it is a regular file of a sane size that holds a `T`.
+fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
+        log::warn!("{}: not a settings file; using the defaults", path.display());
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).inspect_err(|e| log::warn!("{}: {e}; using the defaults", path.display())).ok()
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
 
 /// Load local maths-tool preferences, defaulting when the file is missing or unusable.
 pub fn load_maths_tools(dir: &Path) -> MathsToolsSettings {

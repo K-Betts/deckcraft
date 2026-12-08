@@ -12,7 +12,6 @@ mod taught;
 use egui::{Color32, Ui, vec2};
 use serde_json::{Value, json};
 
-use super::Dialog;
 use crate::SlideApp;
 use crate::maths::packs;
 use crate::theme::{self, Tokens};
@@ -20,32 +19,10 @@ use crate::theme::{self, Tokens};
 #[cfg(test)]
 pub(crate) use get_ready::shows_as_for_tests;
 
-/// Whether a text file can be asked for: a file picker with paths (the Mac) or the browser's.
-pub(crate) fn can_pick_text(app: &SlideApp) -> bool {
-    (app.services.pick_open.is_some() && app.services.read.is_some()) || app.services.open_async.is_some()
-}
-
-/// Ask for a text file for `purpose` (`curriculum` or `questions`). With paths the file is read
-/// now: its text, or why not; `None` when the picker was dismissed. In the browser the picker
-/// opens and this is `None`: the text arrives later, for [`take_text`].
-pub(crate) fn pick_text(app: &mut SlideApp, purpose: &'static str) -> Option<Result<String, String>> {
-    let asked = app.pick_then(crate::PickKind::Open(purpose.into()), move |app, path| {
-        let Some(path) = path else { return };
-        let Some(bytes) = app.services.read.as_mut().map(|read| read(&path)) else { return };
-        app.maths.picked_text = Some((purpose, bytes.map_err(|e| e.to_string()).and_then(text)));
-    });
-    if asked {
-        // A blocking picker has answered by now; a desktop dialog answers on a later pass, and
-        // `take_text` hands the text over then, as it does for the browser.
-        return take_text(app, purpose);
-    }
-    if app.services.open_async.is_some() {
-        let id = app.begin_external_file(purpose);
-        if let Some(open) = app.services.open_async.as_mut() {
-            open(purpose, id);
-        }
-    }
-    None
+/// Ask for a text file for `purpose` (`curriculum`, `questions` or `handwriting`). The text arrives
+/// on a later pass, for [`take_text`].
+pub(crate) fn pick_text(app: &mut SlideApp, purpose: &'static str) {
+    app.pick_and_apply_text(purpose);
 }
 
 /// The text the browser read for `purpose`, once, when it has arrived.
@@ -65,9 +42,39 @@ fn text(bytes: Vec<u8>) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "that file is not text".to_string())
 }
 
+/// A maths edition dialog that is open. These are plain egui windows the fork draws itself, beside
+/// the framework dialogs of upstream's forms.
+#[derive(Clone, Debug)]
+pub struct Dialog {
+    pub id: String,
+    pub params: Value,
+    /// Field values while the dialog is open.
+    pub fields: std::collections::HashMap<String, String>,
+}
+
+impl Dialog {
+    pub fn new(id: &str) -> Self {
+        Dialog { id: id.into(), params: Value::Null, fields: Default::default() }
+    }
+
+    fn get(&mut self, k: &str, default: &str) -> String {
+        self.fields.entry(k.into()).or_insert_with(|| default.to_string()).clone()
+    }
+}
+
+/// Opens `id` when it is one of the maths edition's dialogs.
+pub(super) fn open(app: &mut SlideApp, id: &str, params: &Value) -> bool {
+    if title(id).is_none() {
+        return false;
+    }
+    app.maths.dialog = Some(Dialog { params: params.clone(), ..Dialog::new(id) });
+    true
+}
+
 /// The window title of a maths edition dialog.
-pub(super) fn title(id: &str) -> Option<&'static str> {
+fn title(id: &str) -> Option<&'static str> {
     Some(match id {
+        "equation" => "Equation",
         "getReady" => "Get Ready Starter",
         "examQuestion" => "Exam Question",
         "examLibrary" => "Question Library",
@@ -79,15 +86,34 @@ pub(super) fn title(id: &str) -> Option<&'static str> {
     })
 }
 
-/// The size a maths edition dialog's window starts at.
-pub(super) fn sized<'a>(window: egui::Window<'a>, id: &str) -> egui::Window<'a> {
-    if id == "examLibrary" { window.default_size(vec2(980.0, 640.0)).min_width(940.0).min_height(600.0) } else { window }
+/// Draws the open maths dialog; called once a pass after the window's own UI.
+pub(crate) fn show(app: &mut SlideApp, ctx: &egui::Context) {
+    let Some(mut d) = app.maths.dialog.take() else { return };
+    let mut open = true;
+    let mut close = false;
+    let mut window = egui::Window::new(title(&d.id).unwrap_or("DeckCraft"))
+        .id(egui::Id::unique(("maths_dialog", d.id.clone())))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, -40.0))
+        .open(&mut open);
+    if d.id == "examLibrary" {
+        window = window.default_size(vec2(980.0, 640.0)).min_width(940.0).min_height(600.0);
+    }
+    window.show(ctx, |ui| {
+        ui.set_min_width(340.0);
+        close = body(app, ui, &mut d);
+    });
+    let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    // A body may have opened another dialog (Choose a Skill from Get Ready): that one stays.
+    if open && !close && !escape && app.maths.dialog.is_none() {
+        app.maths.dialog = Some(d);
+    }
 }
 
-/// Draw dialog `d` when it is one of the maths edition's (its Equation dialog replaces
-/// upstream's): `Some(close)`, or `None` for upstream's own dialogs.
-pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> Option<bool> {
-    Some(match d.id.as_str() {
+/// Draw dialog `d`; true when it should close.
+fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+    match d.id.as_str() {
         "equation" => equation::equation_dialog(app, ui, d),
         "getReady" => get_ready::get_ready_dialog(app, ui, d),
         "examQuestion" => exam_question::exam_question_dialog(app, ui, d),
@@ -96,8 +122,30 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> Option<bo
         "chooseSkill" => get_ready::choose_skill_dialog(app, ui, d),
         "questionBank" => get_ready::question_bank_dialog(app, ui, d),
         "update" => crate::maths::update_ui::dialog(app, ui),
-        _ => return None,
-    })
+        _ => true,
+    }
+}
+
+fn buttons(ui: &mut Ui, ok_label: &str) -> (bool, bool) {
+    buttons_if(ui, ok_label, true)
+}
+
+/// Draw a labelled single-line field bound to `key`, falling back to `default`, and store the
+/// edited value in the dialog.
+fn field(ui: &mut Ui, d: &mut Dialog, label: &str, key: &str, default: &str) {
+    let mut v = d.get(key, default);
+    ui.horizontal(|ui| {
+        let l = ui.add_sized(vec2(120.0, 20.0), egui::Label::new(label));
+        ui.add(egui::TextEdit::singleline(&mut v).desired_width(180.0)).labelled_by(l.id);
+    });
+    d.fields.insert(key.into(), v);
+}
+
+fn check(ui: &mut Ui, d: &mut Dialog, label: &str, key: &str, default: bool) -> bool {
+    let mut v = d.get(key, if default { "1" } else { "0" }) == "1";
+    ui.checkbox(&mut v, label);
+    d.fields.insert(key.into(), if v { "1".into() } else { "0".into() });
+    v
 }
 
 /// OK and Cancel, with OK greyed out until there is something to do.
@@ -194,7 +242,7 @@ pub(super) fn preferences_sections(app: &mut SlideApp, ui: &mut Ui) {
         }
         if ui.button("Check for updates now…").clicked() {
             let _ = app.run("update.check", json!({}));
-            app.dialog = Some(Dialog::new("update"));
+            app.maths.dialog = Some(Dialog::new("update"));
         }
     }
     // Only builds that have Drive (the desktop app) offer the switch.

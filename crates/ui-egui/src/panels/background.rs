@@ -194,14 +194,3 @@ fn picture_background_options(ui: &mut Ui, picture: &PictureFill) -> Vec<Value> 
     }
     commands
 }
-
-/// Asks for a picture file and makes it the slide background.
-fn pick_background_picture(app: &mut SlideApp) {
-    app.pick_then(crate::PickKind::Open("picture".into()), |app, path| {
-        if let Some(path) = path
-            && let Some(Ok(bytes)) = app.services.read.as_ref().map(|r| r(&path))
-        {
-            let _ = app.run("design.background", json!({"picture": deckcraft_engine::cmd::base64_encode(&bytes)}));
-        }
-    });
-}

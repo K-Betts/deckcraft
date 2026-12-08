@@ -24,6 +24,7 @@ mod zoom;
 
 pub(crate) use presenter::format_elapsed;
 use presenter::{NOTES_DEFAULT, PresenterTimer};
+use steps::StepMark;
 pub(crate) use ui::ui;
 
 /// Playback state shared by the audience and presenter windows.
@@ -77,6 +78,8 @@ pub struct Show {
     /// A dot that follows the pointer and leaves no ink (`Cmd/Ctrl+L`).
     laser: bool,
     strokes: Vec<Vec<Point>>,
+    /// Teacher Mode: the annotation overlay and its palette, when on.
+    pub teacher: Option<crate::maths::teacher_overlay::TeacherOverlay>,
     /// Digits typed for Go to Slide, shown until Enter, Esc, or a short pause.
     goto: String,
     goto_at: f64,

@@ -30,6 +30,7 @@ mod header_footer;
 mod hyperlink;
 mod insert_forms;
 mod language;
+pub(crate) mod maths;
 mod paragraph;
 mod photo_album;
 /// Preferences drafts and their nested AutoCorrect transaction.
@@ -111,6 +112,9 @@ pub(crate) struct DialogRequest {
 impl SlideApp {
     /// Queues an open for the main window's dialog pump.
     pub(crate) fn open_dialog(&mut self, id: &str, params: Value) {
+        if maths::open(self, id, &params) {
+            return;
+        }
         self.dialogs.requests.push(DialogRequest { id: id.into(), params });
     }
 }
@@ -199,6 +203,10 @@ fn matching_dialog(host: &DialogHost, key: &str) -> Option<DialogId> {
 
 /// Opens a form or typed dialog after settling the instance it replaces.
 pub(crate) fn open_now(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, id: &str, params: &Value) -> Result<Option<DialogId>, String> {
+    // The maths edition's dialogs come first: its Equation dialog replaces the form below.
+    if maths::open(app, id, params) {
+        return Ok(None);
+    }
     let mut spelled = false;
     settle(app, ctx, host, &mut spelled);
     if let Some(old) = matching_dialog(host, id) {

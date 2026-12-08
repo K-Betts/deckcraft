@@ -5,13 +5,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{drive_ui, handwriting, handwriting_ui, maths_tools, packs, teacher_overlay, update_ui};
-use crate::{PickFn, SlideApp, theme};
+use crate::{SlideApp, theme};
 
 /// Host services only the maths edition uses (`Services::maths`).
 #[derive(Default)]
 pub struct MathsServices {
-    /// Choose-a-folder dialog for a purpose (`library`) → path.
-    pub pick_folder: Option<PickFn>,
     /// Google Drive, when the host was built with it (desktop only). See [`drive_ui`].
     pub drive: Option<Box<dyn drive_ui::DriveBackend>>,
     /// Updating from inside the app, when the host can (installed Mac app). See [`update_ui`].
@@ -126,6 +124,8 @@ impl MathsUi {
 
 /// The maths edition's part of the running app (`SlideApp::maths`); none of it is saved here.
 pub struct MathsApp {
+    /// The maths dialog that is open.
+    pub dialog: Option<crate::dialogs::maths::Dialog>,
     /// Maths tools available to the current local teacher account.
     pub tools: maths_tools::MathsToolsSettings,
     /// The teacher's trained handwriting, for Tidy writing.
@@ -133,14 +133,6 @@ pub struct MathsApp {
     /// The handwriting training screen, while it is open.
     pub training: Option<handwriting_ui::Training>,
     pub drive: drive_ui::DriveUi,
-    /// How many groups of the current ribbon tab are folded into its More menu (0 when all fit).
-    pub ribbon_folded: usize,
-    /// Fold ribbon groups that do not fit into a More menu. On in the app; off by default in unit
-    /// tests (their stand-in windows and fonts are narrower than a real one, and most tests are
-    /// about what a button does, not where it sits). Tests of the folding turn it on.
-    pub ribbon_fold: bool,
-    /// Each ribbon tab's group widths, learned as the groups are drawn (see `ribbon::fold`).
-    pub(crate) ribbon_widths: std::collections::HashMap<String, Vec<f32>>,
     pub(crate) update_started: bool,
     /// An update was installed and the teacher chose Restart: close the window on the next frame.
     pub(crate) pending_quit: bool,
@@ -155,13 +147,11 @@ pub struct MathsApp {
 impl Default for MathsApp {
     fn default() -> Self {
         MathsApp {
+            dialog: None,
             tools: Default::default(),
             handwriting: Default::default(),
             training: None,
             drive: Default::default(),
-            ribbon_folded: 0,
-            ribbon_fold: !cfg!(test),
-            ribbon_widths: Default::default(),
             update_started: false,
             pending_quit: false,
             teacher_stash: None,
@@ -217,7 +207,6 @@ impl SlideApp {
                     Some("dark") => (self.ui.maths.follow_system, self.ui.brightness) = (false, theme::Brightness::Dark),
                     _ => return Err("mode must be system, light or dark".into()),
                 }
-                self.restyle = true;
             }
             "show.teacher" => {
                 let on = self.flag(p, self.show.as_ref().is_some_and(|s| s.teacher.is_some()));
@@ -314,7 +303,6 @@ impl SlideApp {
             let want = if system == egui::Theme::Dark { theme::Brightness::Dark } else { theme::Brightness::Light };
             if want != self.ui.brightness {
                 self.ui.brightness = want;
-                self.restyle = true;
             }
         }
     }

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::get_ready::{fresh_seed, question_bank};
 use crate::SlideApp;
-use crate::dialogs::{Dialog, field};
+use super::{Dialog, field};
 use crate::theme::Tokens;
 
 /// Exam Question: one question set out as on an exam paper, from the question bank's exam-style

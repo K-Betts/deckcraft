@@ -358,7 +358,7 @@ fn render_size(ctx: &Context, doc: &Presentation, pixels: Vec2) -> (u32, u32) {
 }
 
 fn entry_key(doc: &Arc<Presentation>, slide: usize, size: (u32, u32)) -> Key {
-    Key { slide, step: 0, size, doc: Arc::as_ptr(doc) as usize, hidden: hidden_on_entry(doc, slide), plays: vec![], gif: 0 }
+    Key { slide, step: 0, size, doc: Arc::as_ptr(doc) as usize, hidden: hidden_on_entry(doc, slide), plays: vec![], gif: 0, marks: vec![] }
 }
 
 fn has_gifs(doc: &Presentation, slide: usize) -> bool {
@@ -419,6 +419,7 @@ pub(crate) fn prepare(
         hidden: hidden.clone(),
         plays: plays.iter().map(|play| (play.trigger, play.step)).collect(),
         gif: crate::media::gif_key(gifs),
+        marks: show.current_marks(),
     };
     let back_key = BackKey { slide, size, doc: key.doc };
     let frame_key = FrameKey::Frame(key.clone());
@@ -439,7 +440,7 @@ pub(crate) fn prepare(
     let texture = texture.unwrap_or_else(|| {
         let backdrop = animating.then(|| show.frames.backdrop(ctx, doc, back_key));
         let image =
-            render_frame(doc, slide, tl.clone(), key.step, t, size, hidden.clone(), &times, render_threads(), &plays, &stamps, backdrop.as_deref());
+            render_frame(doc, slide, tl.clone(), key.step, t, size, hidden.clone(), key.marks.clone(), &times, render_threads(), &plays, &stamps, backdrop.as_deref());
         put_frame(&store, ctx, frame_key.clone(), doc.clone(), image)
     });
     show.frames.current = Some((frame_key, texture));
@@ -565,7 +566,7 @@ fn prepare_transition(
             let key = FrameKey::Frame(key);
             if store.state(ctx, &key, key.revision()).shown().is_none() {
                 let hidden = hidden_on_entry(doc, from);
-                let image = render_frame(doc, from, timeline, step, 0.0, size, hidden, &[], render_threads(), &[], &[], None);
+                let image = render_frame(doc, from, timeline, step, 0.0, size, hidden, vec![], &[], render_threads(), &[], &[], None);
                 put_frame(store, ctx, key.clone(), doc.clone(), image);
             }
             frame.old = Some(key);
@@ -686,8 +687,8 @@ mod tests {
         let size = (source.image.size[0] as u32, source.image.size[1] as u32);
         let timeline = ShowState::timeline(&doc, 0);
         let step = timeline.steps();
-        let visible = render_frame(&doc, 0, timeline.clone(), step, 0.0, size, vec![], &[], 0, &[], &[], None);
-        let hidden = render_frame(&doc, 0, timeline, step, 0.0, size, vec![audio], &[], 0, &[], &[], None);
+        let visible = render_frame(&doc, 0, timeline.clone(), step, 0.0, size, vec![], vec![], &[], 0, &[], &[], None);
+        let hidden = render_frame(&doc, 0, timeline, step, 0.0, size, vec![audio], vec![], &[], 0, &[], &[], None);
         assert_ne!(visible.pixels, hidden.pixels, "the fixture's audio glyph must be visible without the hidden mask");
         assert_eq!(source.image.pixels, hidden.pixels, "the fade must not reveal audio hidden on the departing slide");
         Ok(())

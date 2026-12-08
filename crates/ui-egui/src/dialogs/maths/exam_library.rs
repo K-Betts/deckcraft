@@ -12,7 +12,7 @@ use egui::{Align, Layout, Ui, vec2};
 use serde_json::json;
 
 use crate::SlideApp;
-use crate::dialogs::Dialog;
+use super::Dialog;
 use crate::theme::{self, Tokens};
 
 /// Most questions listed at once; narrowing the search shows the rest.
@@ -177,10 +177,10 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         let shown = if dir.is_empty() { "None chosen".to_string() } else { dir.clone() };
         ui.add(egui::Label::new(egui::RichText::new(shown).color(t.text_dim)).truncate());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if app.can_pick(&crate::PickKind::Folder(String::new())) && ui.button("Choose folder…").clicked() {
-                app.pick_then(crate::PickKind::Folder("library".into()), |app, path| {
-                    if let Some(path) = path {
-                        app.ui.maths.exam_library_dir = path;
+            if app.host.files().can_pick() && ui.button("Choose folder…").clicked() {
+                app.pick_then(craft::host::PickRequest::folder("library"), |app, picked| {
+                    if let Some(path) = picked.first_path() {
+                        app.ui.maths.exam_library_dir = path.to_string_lossy().into_owned();
                     }
                 });
             }
@@ -194,7 +194,7 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     }
     if dir.is_empty() {
         ui.add_space(10.0);
-        if app.can_pick(&crate::PickKind::Folder(String::new())) {
+        if app.host.files().can_pick() {
             ui.label("Choose the folder that holds your questions (it has items/exam inside it and, for the pictures, derived/exam_crops).");
         } else {
             // The browser has no folders: a private copy of the web app is published with the library.

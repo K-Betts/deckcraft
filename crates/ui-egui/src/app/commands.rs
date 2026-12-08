@@ -1,7 +1,5 @@
 use super::catalog::{START_SCREEN, edit_command_of, is_ui_command};
 use super::files::SaveOutcome;
-#[cfg(not(target_arch = "wasm32"))]
-use super::updates_ui;
 use super::{SlideApp, Value, ViewMode, backstage, doc_window, json, media, qat};
 use crate::i18n;
 use craft::ui::patterns::panels::CommandPalette;
@@ -78,7 +76,7 @@ impl SlideApp {
         json!({"language": self.ui.language, "current": i18n::Lang::from_pref(&self.ui.language).code(), "available": available})
     }
 
-    fn flag(&mut self, params: &Value, cur: bool) -> bool {
+    pub(crate) fn flag(&mut self, params: &Value, cur: bool) -> bool {
         params.get("on").and_then(Value::as_bool).unwrap_or(!cur)
     }
 

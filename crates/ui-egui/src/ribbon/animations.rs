@@ -205,7 +205,7 @@ pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
         // Start, Duration and Delay stand in three rows, as the old ribbon stacked them.
         Stack::new().show(ui, |ui, _| timing(app, ui, cur.as_ref(), &starts, &start));
     });
-    super::maths::animations_group(app, ui);
+    super::maths::animations_group(app, row);
 }
 
 /// The Timing group's labelled Start, Duration and Delay fields over the current animation `cur`.

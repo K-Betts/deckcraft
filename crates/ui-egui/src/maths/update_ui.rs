@@ -71,7 +71,6 @@ impl SlideApp {
                     return Err("save your work first: restarting closes DeckCraft".into());
                 }
                 u.restart()?;
-                self.quit_confirmed = true;
                 self.maths.pending_quit = true;
             }
             _ => return Err(format!("unknown update command {id}")),
@@ -84,7 +83,7 @@ impl SlideApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn check_updates_now(&mut self) -> Result<Value, String> {
         self.run_update("update.check")?;
-        self.dialog = Some(crate::dialogs::Dialog::new("update"));
+        self.maths.dialog = Some(crate::dialogs::maths::Dialog::new("update"));
         Ok(Value::Null)
     }
 }
@@ -204,7 +203,7 @@ pub fn home_card(app: &mut SlideApp, ui: &mut Ui) {
             .corner_radius(theme::radius::CONTROL)
             .min_size(vec2(0.0, 30.0));
         if ui.add(main).clicked() {
-            app.dialog = Some(crate::dialogs::Dialog::new("update"));
+            app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("update"));
         }
     });
 }

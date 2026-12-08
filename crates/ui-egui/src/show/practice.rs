@@ -37,7 +37,7 @@ pub(super) fn params(ask: Ask, index: usize, seed: u64) -> Value {
 /// Draw the bar on a practice slide while the pointer is awake, and carry out what it asks.
 pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect, now: f64, doc: &Presentation) {
     show.practice_bar = None;
-    if show.grid || show.ended || show.blank.is_some() || show.zoom.is_some() || !show.pointer_awake(now) {
+    if show.grid || show.ended || show.blank.is_some() || show.zoomed || !show.pointer_awake(now) {
         return;
     }
     let index = show.state.slide;

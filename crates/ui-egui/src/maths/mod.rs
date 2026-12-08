@@ -24,7 +24,7 @@ mod ink_cloud;
 mod ink_layout;
 pub mod ink_profile;
 pub mod ink_recogniser;
-mod logging;
+pub(crate) mod logging;
 pub mod maths_tools;
 pub mod packs;
 pub mod published;
@@ -56,8 +56,6 @@ mod ink_tests;
 mod packs_tests;
 #[cfg(test)]
 mod practice_tests;
-#[cfg(test)]
-mod ribbon_fold_tests;
 #[cfg(test)]
 mod shape_snap_tests;
 #[cfg(test)]

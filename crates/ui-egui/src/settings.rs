@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::UiState;
 
+mod maths;
+pub mod text;
+pub use maths::{HANDWRITING_FILE, MATHS_TOOLS_FILE, load_handwriting, load_maths_tools, save_handwriting, save_maths_tools};
+
 /// The legacy UI state file name.
 pub const UI_FILE: &str = "ui.json";
 /// The legacy engine preferences file name.

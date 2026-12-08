@@ -1,53 +1,63 @@
 //! The maths edition's ribbon groups. Subject packs add; they never move what is already there
 //! (principle 4).
 
+use craft::keymap::CommandRef;
+use craft::menu::ribbon::{RibbonGroup, RibbonRow};
+use craft::ui::buttons::{Arrangement, Button};
+use craft::ui::choice::Checkbox;
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::layout_components::Stack;
 use serde_json::json;
 
-use super::big;
 use crate::SlideApp;
 use crate::icons::Icon;
 use crate::maths::packs;
-use crate::widgets::{big_button, group, rows};
 
 /// Insert: Get Ready Starter, Practice Questions, Exam Question and Question Library (Maths pack).
-pub(super) fn insert_group(app: &mut SlideApp, ui: &mut egui::Ui) {
-    if app.pack_on(packs::MATHS) {
-        group(ui, |ui| {
-            big(app, ui, Icon::NewSlide, "Get Ready\nStarter", "app.dialog", json!({"id": "getReady"}));
-            big(app, ui, Icon::NewSlide, "Practice\nQuestions", "app.dialog", json!({"id": "practice"}));
-            big(app, ui, Icon::NewSlide, "Exam\nQuestion", "app.dialog", json!({"id": "examQuestion"}));
-            big(app, ui, Icon::OpenFolder, "Question\nLibrary", "app.dialog", json!({"id": "examLibrary"}));
-        });
+pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    if !app.pack_on(packs::MATHS) {
+        return;
     }
+    row.group(RibbonGroup::new("maths", "Maths", Icon::NewSlide.id().into()), |ui| {
+        for (icon, label, id) in [
+            (Icon::NewSlide, "Get Ready Starter", "getReady"),
+            (Icon::NewSlide, "Practice Questions", "practice"),
+            (Icon::NewSlide, "Exam Question", "examQuestion"),
+            (Icon::OpenFolder, "Question Library", "examLibrary"),
+        ] {
+            Button::command(CommandRef::with_params("app.dialog", json!({"id": id})))
+                .label(label)
+                .icon(icon.id())
+                .arrangement(Arrangement::Stacked)
+                .show(ui);
+        }
+    });
 }
 
 /// Animations: Reveal Steps (Maths pack).
-pub(super) fn animations_group(app: &mut SlideApp, ui: &mut egui::Ui) {
-    if app.pack_on(packs::MATHS) {
-        group(ui, |ui| {
-            big(app, ui, Icon::Numbering, "Reveal\nSteps", "animation.steps", json!({}));
-        });
+pub(super) fn animations_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    if !app.pack_on(packs::MATHS) {
+        return;
     }
+    row.group(RibbonGroup::new("revealSteps", "Maths", Icon::Numbering.id().into()), |ui| {
+        Button::command("animation.steps").label("Reveal Steps").icon(Icon::Numbering.id()).arrangement(Arrangement::Stacked).show(ui);
+    });
 }
 
 /// View: Teacher Mode, and whether its marks stay when the slide changes.
-pub(super) fn view_group(app: &mut SlideApp, ui: &mut egui::Ui) {
-    group(ui, |ui| {
-        let has = app.session.active().is_some();
-        if big_button(ui, Icon::PlayFromCurrent, "Teacher\nMode", has)
-            .on_hover_text("Present with pen, revealer, spotlight and timers (Cmd+Shift+T)")
-            .clicked()
-        {
-            let _ = app.run("show.teacher", json!({"on": true}));
-        }
-        rows(ui, |ui| {
-            let mut keep = app.ui.maths.keep_annotations_on_advance;
-            if ui.checkbox(&mut keep, "Keep marks on advance").changed() {
-                app.ui.maths.keep_annotations_on_advance = keep;
-            }
-            if ui.button("Train handwriting…").on_hover_text("Teach DeckCraft your writing, for Tidy writing in Teacher Mode").clicked() {
-                let _ = app.run("handwriting.train", json!({"on": true}));
-            }
+pub(super) fn view_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+    row.group(RibbonGroup::new("teacher", "Teacher", Icon::PlayFromCurrent.id().into()), |ui| {
+        Button::command(CommandRef::with_params("show.teacher", json!({"on": true})))
+            .label("Teacher Mode")
+            .icon(Icon::PlayFromCurrent.id())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        Stack::new().show(ui, |ui, _| {
+            Checkbox::new(Bind::given(app.ui.maths.keep_annotations_on_advance))
+                .command("show.teacherKeep")
+                .label("Keep marks on advance")
+                .show(ui);
+            Button::command(CommandRef::with_params("handwriting.train", json!({"on": true}))).label("Train handwriting…").show(ui);
         });
     });
 }

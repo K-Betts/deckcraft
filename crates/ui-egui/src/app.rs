@@ -188,15 +188,13 @@ impl SlideApp {
             show: None,
             anim_preview: None,
             reuse_target: None,
-            pending_pick: None,
-            album_picked: Vec::new(),
-            quit_when_saved: false,
-            save_dismissed: false,
+            maths: Default::default(),
+            picks: Vec::new(),
             media: media::MediaHost::new(audio_out),
             status: None,
             opening: None,
             fonts_noted: Default::default(),
-            perf: Perf { frame_ms: 0.0, render_ms: 0.0 },
+            perf: Perf { frame_ms: 0.0, render_ms: 0.0, slow_logged_ms: f64::NEG_INFINITY },
             show_instance: 0,
             eyedropper: None,
             integrated_titlebar: !matches!(frame, craft::window::policy::Frame::Native),
@@ -236,6 +234,8 @@ impl SlideApp {
         let dirty: Vec<_> = self.session.documents().iter().filter(|doc| doc.is_dirty()).map(|doc| doc.uid).collect();
         if !dirty.is_empty() && !self.quit_allowed() {
             if self.dialogs.closing.is_none() {
+                // The maths edition keeps the teacher's writing before the quit dialog asks.
+                self.stash_teacher();
                 self.show = None;
                 self.start_closing(craft::quit::CloseScope::Quit, dirty);
             }
@@ -397,11 +397,13 @@ impl SlideApp {
         if !Self::root_viewport_admitted(ctx) {
             return;
         }
+        self.maths_quit_if_asked(ctx);
         self.tick_hidden_show(ctx, web_time::Instant::now());
         if WindowHost::of(ctx).injected_idle() {
             self.drain_intake(ctx);
             self.poll_opening();
             self.poll_maths();
+            self.take_pick_answers();
             #[cfg(not(target_arch = "wasm32"))]
             updates_ui::tick(self, ctx);
             self.take_file_answers();
@@ -440,7 +442,8 @@ impl SlideApp {
             self.host = self.host.with_lang(host_lang);
             self.host.clone().install(&ctx);
         }
-        let started = craft::platform::clock::monotonic_ms();
+        let started = crate::now_ms();
+        self.follow_system_theme(&ctx);
         self.media.sync_video_textures(&ctx);
         self.sync_backstage();
         self.keyboard(&ctx);
@@ -452,23 +455,35 @@ impl SlideApp {
         } else if ctx.current_pass_index() == 0 && self.tick_anim_preview(ctx.input(|i| i.time)) {
             ctx.request_repaint();
         }
-        let show_page = self.show.is_some();
+        // The handwriting training screen takes the window, over the editor or a running show.
+        // A dialog that has to be answered (unsaved changes on quitting) takes the window back.
+        if self.dialogs.closing.is_some() {
+            self.maths.training = None;
+        }
+        let training = self.maths.training.is_some();
+        let show_page = !training && self.show.is_some();
         let page_kind = match (self.show.as_ref(), self.session.active()) {
             (Some(show), Some(doc)) => show.page_kind(&doc.doc, self.services.presenter.is_some()),
             _ => PageKind::BelowTitle,
         };
         let page_scope = if show_page { show::SHOW_SCOPE } else { craft::menu::ribbon::BackstageCommands::SCOPE };
-        let editor = !show_page && self.backstage.is_none() && self.session.active().is_some();
+        let editor = !training && !show_page && self.backstage.is_none() && self.session.active().is_some();
+        let doc_tabs = !training && !show_page && self.session.documents().len() > 1;
         AppShell::new(WindowKey::main())
             .title_bar(|_| None, |ui, cx, app| ribbon::title_bar(app, ui, cx))
+            .top(Slot::new("docTabs").label("Open presentations").visible(doc_tabs).size(SlotSize::Content), |_| None, |ui, _, app| {
+                ribbon::doc_tabs(app, ui)
+            })
             .top(Slot::new("ribbon").label("Ribbon").visible(editor).size(SlotSize::Content), |_| None, |ui, _, app| ribbon::show(app, ui))
             .status(editor, |_| None, |ui, _, app| status::status_bar(app, ui))
             .page(
-                show_page || self.backstage.is_some(),
+                training || show_page || self.backstage.is_some(),
                 page_scope,
                 |_| None,
                 |ui, cx, app| {
-                    if app.show.is_some() {
+                    if crate::maths::handwriting_ui::show(app, ui) {
+                        // The training screen drew the page.
+                    } else if app.show.is_some() {
                         show::ui(app, ui, cx);
                     } else {
                         backstage::page(app, ui, cx);
@@ -488,7 +503,8 @@ impl SlideApp {
                 app.shell_body_end(ui);
             })
             .show(ui, self);
-        self.perf.frame_ms = craft::platform::clock::monotonic_ms() - started;
+        crate::dialogs::maths::show(self, &ctx);
+        self.note_frame_time(started);
         self.issue_captures(ui);
     }
 

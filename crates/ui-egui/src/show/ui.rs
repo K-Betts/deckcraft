@@ -3,6 +3,7 @@ use super::frames::{self, ShowFrameOptions};
 use super::media::{media_bar_height, media_bar_target, run_media_cues, shapes_under_pointer, show_media};
 use super::presenter::{PresenterTimer, presenter_pass};
 use super::tool::{Out, ShowTool};
+use super::{practice, teacher};
 use super::{Blank, PresenterStart, Show, ShowZoomInputs, SlideApp, bars, grid};
 use craft::behavior::canvas::zoom;
 use craft::behavior::kurbo::{Point, Rect as DocRect, Size};
@@ -87,12 +88,18 @@ pub(crate) fn ui(app: &mut SlideApp, ui: &mut Ui, bcx: &mut BodyCx<'_>) {
     let pass = PagePass { doc: &doc, doc_uid, now, room, zoom: ShowZoomInputs { size, pixels_per_point, scheme: &scheme } };
     let media_wake =
         if show.grid { grid_pass(app, ui, bcx, &mut show, &pass, &mut out) } else { canvas_pass(app, ui, bcx, &mut show, &pass, &mut out) };
+    // Teacher Mode and the practice bar are drawn over the slide, sized by where it is fitted.
+    let slide = fitted_picture(canvas_room, &target, &pass.zoom);
+    teacher::overlay(app, &mut show, ui, room, slide, now, &doc, &mut out.keep);
+    practice::bar(app, &mut show, ui, slide, now, &doc);
     if out.keep && show.presenter && !show.reading {
         out.keep &= presenter_pass(ui, app, &mut show, &doc, now);
     }
+    // Typing at the on-screen calculator is not also Enter for the show.
+    let typing = calculator_typing(&show);
     // A plain Enter or Escape is the window's, never a shortcut: the page reads the ones nothing else took, last in its
     // pass.
-    if out.keep && with_window_intents(&ctx, false, |intents| intents.take(Intent::Submit)) {
+    if out.keep && !typing && with_window_intents(&ctx, false, |intents| intents.take(Intent::Submit)) {
         out.keep &= run_command(&mut show, &doc, now, ShowCommands::GoToTyped, ShowWindow::Audience, &pass.zoom);
     }
     if out.keep && with_window_intents(&ctx, false, |intents| intents.take(Intent::Cancel)) {
@@ -143,10 +150,14 @@ fn canvas_pass(app: &mut SlideApp, ui: &mut Ui, bcx: &mut BodyCx<'_>, show: &mut
     if show.reading {
         bars::show(ui, show, p.doc, p.room, p.now);
     }
+    // Teacher Mode's palette and tools, and the practice bar, take the pointer and the wheel while they need them.
+    let pointer_at = ctx.input(|i| i.pointer.interact_pos());
+    let (teacher_blocks, teacher_wheel) = teacher::pointer(app, show, pointer_at);
+    let blocked = teacher_blocks || practice::wants_pointer(show, pointer_at);
     // A discrete mouse-wheel notch turns one slide per line at once; point-based trackpad
     // gestures keep the canvas's own page turn.
-    show.wheel_taken = false;
-    if !show.pen && !show.zoomed {
+    show.wheel_taken = teacher_wheel;
+    if !show.pen && !show.zoomed && !teacher_wheel {
         wheel_lines(&ctx, show, p.doc, p.now, out);
     }
     let mut media_wake = None;
@@ -189,7 +200,7 @@ fn canvas_pass(app: &mut SlideApp, ui: &mut Ui, bcx: &mut BodyCx<'_>, show: &mut
                     space.set_view(show.view);
                     pass.space = Some(space);
                     pass.view = Some(show.view);
-                    run_tool(ui, show, p, out, &pass);
+                    run_tool(ui, show, p, out, &pass, blocked);
                     advance(app, show, p.doc_uid, p.doc, p.now, out);
                     if !show.zoomed {
                         show.view.rect = pass.rect;
@@ -269,7 +280,7 @@ fn wheel_lines(ctx: &egui::Context, show: &mut Show, doc: &Presentation, now: f6
             false
         });
     });
-    show.wheel_taken = handled;
+    show.wheel_taken |= handled;
     if !handled || !act {
         return;
     }
@@ -354,12 +365,12 @@ fn end_notice(ui: &mut Ui, rect: Rect) {
     });
 }
 
-fn run_tool(ui: &mut Ui, show: &mut Show, p: &PagePass<'_>, out: &mut Out, pass: &craft::ui::canvas::ToolPass) {
+fn run_tool(ui: &mut Ui, show: &mut Show, p: &PagePass<'_>, out: &mut Out, pass: &craft::ui::canvas::ToolPass, blocked: bool) {
     let at = pointer::frame(ui.ctx()).pos.filter(|at| pass.rect.contains(*at)).map(|at| show.view.to_doc(at));
     let under = if !show.grid
         && !show.pen
         && !show.laser
-        && !teacher_blocks
+        && !blocked
         && !show.ended
         && show.blank.is_none()
         && !show.zoomed
@@ -373,7 +384,7 @@ fn run_tool(ui: &mut Ui, show: &mut Show, p: &PagePass<'_>, out: &mut Out, pass:
     };
     let Some(space) = pass.space else { return };
     let reply = with_canvas_space(ui, space, |ui| {
-        ToolHost::new().enabled(out.keep && !show.grid).run(ui, pass, &mut ShowTool { show: &mut *show, doc: p.doc, under, out: &mut *out })
+        ToolHost::new().enabled(out.keep && !show.grid && !blocked).run(ui, pass, &mut ShowTool { show: &mut *show, doc: p.doc, under, out: &mut *out })
     });
     if let Some(view) = reply.view {
         show.view = view;
@@ -401,8 +412,16 @@ fn publish(bcx: &mut BodyCx<'_>, show: &Show) {
 fn commands(bcx: &mut BodyCx<'_>, show: &mut Show, doc: &Arc<Presentation>, now: f64, zoom: &ShowZoomInputs<'_>, out: &mut Out) {
     // take_command drains only this pass's firings; reruns never replay a held key or a previous click.
     while let Some((command, _)) = bcx.take_command::<ShowCommands>() {
+        // Keys typed at the on-screen calculator are its own (E would clear the board, B blank it).
+        if calculator_typing(show) && command != ShowCommands::Cancel {
+            continue;
+        }
         out.keep &= run_command(show, doc, now, command, ShowWindow::Audience, zoom);
     }
+}
+
+fn calculator_typing(show: &Show) -> bool {
+    show.teacher.as_ref().is_some_and(|t| t.keyboard_captured())
 }
 
 fn prepare(app: &mut SlideApp, show: &mut Show, doc: &Arc<Presentation>, doc_uid: u64, ctx: &egui::Context, now: f64, room: Rect) -> Option<f64> {

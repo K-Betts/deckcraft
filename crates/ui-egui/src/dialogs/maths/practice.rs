@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::get_ready::{fresh_seed, question_bank};
 use crate::SlideApp;
-use crate::dialogs::Dialog;
+use super::Dialog;
 use crate::theme::Tokens;
 
 /// How many questions a new practice slide can start with.

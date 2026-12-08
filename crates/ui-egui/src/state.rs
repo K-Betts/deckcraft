@@ -90,6 +90,9 @@ pub struct UiState {
     pub qat: Vec<qat::QatItem>,
     /// Interface language: [`crate::i18n::AUTO`] (follow the system) or a language code (`de`).
     pub language: String,
+    /// The maths edition's settings, kept in the same section.
+    #[serde(flatten)]
+    pub maths: crate::maths::app::MathsUi,
 }
 
 impl Default for UiState {
@@ -123,6 +126,7 @@ impl Default for UiState {
             comment_focus: None,
             qat: qat::defaults(),
             language: crate::i18n::AUTO.into(),
+            maths: Default::default(),
         }
     }
 }
@@ -149,6 +153,7 @@ impl UiState {
     /// brought into range the same way, and the recent list is cut to its usual length.
     pub fn sanitized(mut self) -> UiState {
         let d = UiState::default();
+        self.maths.sanitize();
         let within = |v: f32, lo: f32, hi: f32, default: f32| if v.is_finite() { v.clamp(lo, hi) } else { default };
         self.zoom = self.zoom.filter(|z| z.is_finite() && *z > 0.0).map(|z| z.clamp(*ZOOM_RANGE.start(), *ZOOM_RANGE.end()));
         self.sorter_zoom = within(self.sorter_zoom, 0.5, 3.0, d.sorter_zoom);

@@ -78,6 +78,15 @@ pub(crate) enum ShowCommands {
     /// Increase speaker-note text size.
     #[command(label = "Larger notes", default = "]")]
     NotesLarger,
+    /// Reveal Step by Step: show the next hidden line of working.
+    #[command(label = "Show next line", default = "Tab")]
+    StepForward,
+    /// Reveal Step by Step: hide the last shown line of working.
+    #[command(label = "Hide last line", default = "Shift+Tab")]
+    StepBack,
+    /// Teacher Mode: take back the last mark.
+    #[command(label = "Undo mark", default = "Cmd+Z")]
+    UndoMark,
     /// End the show from a control or automation request.
     #[command(label = "End show")]
     End,
@@ -182,6 +191,8 @@ pub(crate) fn run_command(
         }
         First => show.state.first_index(doc).map(|i| show.state.goto(doc, i)),
         Last => show.state.last_index(doc).map(|i| show.state.goto(doc, i)),
+        // Teacher Mode draws with its own pen.
+        Pen | Laser if show.teacher.is_some() => None,
         Pen => {
             show.set_pen(!show.pen);
             None
@@ -200,6 +211,9 @@ pub(crate) fn run_command(
         }
         EraseInk => {
             show.strokes.clear();
+            if let Some(t) = show.teacher.as_mut() {
+                t.clear();
+            }
             None
         }
         Grid => {
@@ -228,6 +242,16 @@ pub(crate) fn run_command(
         }
         NotesSmaller | NotesLarger => {
             show.nudge_notes(if command == NotesSmaller { -NOTES_STEP } else { NOTES_STEP });
+            None
+        }
+        StepForward | StepBack => {
+            show.tab_step(doc, command == StepForward);
+            None
+        }
+        UndoMark => {
+            if let Some(t) = show.teacher.as_mut() {
+                t.undo();
+            }
             None
         }
         End => {

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use super::get_ready::{GET_READY_QUESTIONS, fresh_seed, question_bank, shows_as};
 use crate::SlideApp;
-use crate::dialogs::{Dialog, check};
+use super::{Dialog, check};
 use crate::theme::{self, Tokens};
 
 /// The curriculum and the question bank, read once and kept while neither changes (the dialog is
@@ -264,10 +264,9 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.horizontal(|ui| {
         let name = if cur.name.is_empty() { "your curriculum".to_string() } else { cur.name.clone() };
         ui.label(egui::RichText::new(format!("Planned from {name}.")).size(11.0).color(t.text_dim));
-        if super::can_pick_text(app) && ui.small_button("Load another curriculum…").clicked() {
-            let picked = super::pick_text(app, "curriculum");
-            let msg = load_curriculum(app, picked);
-            d.fields.insert("error".into(), msg);
+        if ui.small_button("Load another curriculum…").clicked() {
+            super::pick_text(app, "curriculum");
+            d.fields.insert("error".into(), String::new());
             d.fields.remove("made");
         }
         if let Some(picked) = super::take_text(app, "curriculum") {
@@ -294,14 +293,10 @@ fn no_curriculum(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog, problem: &str)
     ui.add_space(6.0);
     let mut done = false;
     ui.horizontal(|ui| {
-        if super::can_pick_text(app) {
-            let button =
-                egui::Button::new(egui::RichText::new("Load curriculum file…").color(t.accent_text)).fill(t.accent).min_size(vec2(170.0, 30.0));
-            if ui.add(button).clicked() {
-                let picked = super::pick_text(app, "curriculum");
-                let msg = load_curriculum(app, picked);
-                d.fields.insert("load".into(), msg);
-            }
+        let button = egui::Button::new(egui::RichText::new("Load curriculum file…").color(t.accent_text)).fill(t.accent).min_size(vec2(170.0, 30.0));
+        if ui.add(button).clicked() {
+            super::pick_text(app, "curriculum");
+            d.fields.insert("load".into(), String::new());
         }
         if let Some(picked) = super::take_text(app, "curriculum") {
             let msg = load_curriculum(app, Some(picked));

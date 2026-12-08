@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::buttons_if;
 use crate::SlideApp;
-use crate::dialogs::Dialog;
+use super::Dialog;
 use crate::theme::{self, Tokens};
 
 /// One button on the Equation palette: a picture, its name, and the text it types.
