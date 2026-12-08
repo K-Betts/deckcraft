@@ -17,8 +17,8 @@ use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
 use super::get_ready::{GET_READY_QUESTIONS, fresh_seed, question_bank, shows_as};
-use crate::SlideApp;
 use super::{Dialog, check};
+use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
 /// The curriculum and the question bank, read once and kept while neither changes (the dialog is

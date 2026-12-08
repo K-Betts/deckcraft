@@ -200,9 +200,14 @@ mod tests {
     #[test]
     fn in_the_show_tab_and_a_click_on_a_line_reveal_it() {
         let (s, id) = reveal_session();
-        let mut harness = crate::test_harness::harness_set_up(s, crate::Services::default(), egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)), |app| {
-            app.ui.presenter_view = false;
-        });
+        let mut harness = crate::test_harness::harness_set_up(
+            s,
+            crate::Services::default(),
+            egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)),
+            |app| {
+                app.ui.presenter_view = false;
+            },
+        );
         harness.run_steps(3);
         harness.state_mut().start_show(0, false);
         harness.run_steps(3);

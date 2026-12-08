@@ -9,14 +9,14 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use craft::host::{Picked, ScriptedFiles};
-use std::sync::Arc;
 use crate::maths::handwriting::{EXPORT_NAME, KeepFn};
 use crate::maths::handwriting_ui::{Page, SAMPLES_WANTED};
 use crate::maths::ink_profile::{Guide, Profile};
 use crate::maths::teacher_overlay::Tool;
 use crate::{Services, SlideApp};
+use craft::host::{Picked, ScriptedFiles};
 use deckcraft_engine::Session;
+use std::sync::Arc;
 
 type Harness = egui_kittest::Harness<'static, SlideApp>;
 /// Everything the host was asked to keep, oldest first.

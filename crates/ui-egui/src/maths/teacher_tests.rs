@@ -15,10 +15,15 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.go", &json!({"index": 0})).unwrap();
-    let mut h = crate::test_harness::harness_set_up(s, Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).with_step_dt(1.0 / 60.0), |app| {
-        // The presenter view is a second window; the harness would embed it over the slide.
-        app.ui.presenter_view = false;
-    });
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).with_step_dt(1.0 / 60.0),
+        |app| {
+            // The presenter view is a second window; the harness would embed it over the slide.
+            app.ui.presenter_view = false;
+        },
+    );
     h.run_steps(2);
     h
 }
@@ -826,10 +831,15 @@ fn screenshots_for_review() {
 fn on_a_short_screen_the_toolbar_wraps_narrow_and_its_tab_closes_it() {
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
-    let mut h = crate::test_harness::harness_set_up(s, Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(960.0, 540.0)).with_step_dt(1.0 / 60.0), |app| {
-        app.ui.presenter_view = false;
-        app.ui.maths.packs.insert(crate::maths::packs::MATHS.to_string());
-    });
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(960.0, 540.0)).with_step_dt(1.0 / 60.0),
+        |app| {
+            app.ui.presenter_view = false;
+            app.ui.maths.packs.insert(crate::maths::packs::MATHS.to_string());
+        },
+    );
     h.run_steps(2);
     teacher(&mut h);
     overlay(&mut h).open_palette();

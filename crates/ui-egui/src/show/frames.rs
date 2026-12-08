@@ -439,8 +439,21 @@ pub(crate) fn prepare(
     let changed = show.frames.current.as_ref().is_none_or(|(key, _)| key != &frame_key);
     let texture = texture.unwrap_or_else(|| {
         let backdrop = animating.then(|| show.frames.backdrop(ctx, doc, back_key));
-        let image =
-            render_frame(doc, slide, tl.clone(), key.step, t, size, hidden.clone(), key.marks.clone(), &times, render_threads(), &plays, &stamps, backdrop.as_deref());
+        let image = render_frame(
+            doc,
+            slide,
+            tl.clone(),
+            key.step,
+            t,
+            size,
+            hidden.clone(),
+            key.marks.clone(),
+            &times,
+            render_threads(),
+            &plays,
+            &stamps,
+            backdrop.as_deref(),
+        );
         put_frame(&store, ctx, frame_key.clone(), doc.clone(), image)
     });
     show.frames.current = Some((frame_key, texture));

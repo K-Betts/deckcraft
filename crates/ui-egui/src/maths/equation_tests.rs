@@ -13,9 +13,14 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.go", &json!({"index": 0})).unwrap();
-    let mut h = crate::test_harness::harness_set_up(s, Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1000.0, 700.0)).with_step_dt(1.0 / 60.0), |app| {
-        app.ui.presenter_view = false;
-    });
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1000.0, 700.0)).with_step_dt(1.0 / 60.0),
+        |app| {
+            app.ui.presenter_view = false;
+        },
+    );
     h.run_steps(2);
     h.state_mut().run("app.dialog", json!({"id": "equation"})).unwrap();
     h.run_steps(4);

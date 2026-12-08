@@ -16,6 +16,8 @@ pub struct MathsServices {
     pub updates: Option<Box<dyn update_ui::UpdateBackend>>,
     /// Stores the handwriting profile on this computer. See [`handwriting`].
     pub keep_handwriting: Option<handwriting::KeepFn>,
+    /// Save the maths tools' settings; called once, as the app leaves.
+    pub keep_tools: Option<Box<dyn FnMut(&maths_tools::MathsToolsSettings)>>,
 }
 
 /// The maths edition's saved interface settings (`UiState::maths`, flattened into `ui.json`).
@@ -123,6 +125,7 @@ impl MathsUi {
 }
 
 /// The maths edition's part of the running app (`SlideApp::maths`); none of it is saved here.
+#[derive(Default)]
 pub struct MathsApp {
     /// The appearance egui was last styled for ([`SlideApp::style_egui`]).
     pub styled: Option<theme::Brightness>,
@@ -146,25 +149,6 @@ pub struct MathsApp {
     pub(crate) exam_lib: crate::dialogs::maths::exam_library::LibState,
     /// A text file the browser read for a maths dialog: `(purpose, its text or why not)`.
     pub(crate) picked_text: Option<(&'static str, Result<String, String>)>,
-}
-
-impl Default for MathsApp {
-    fn default() -> Self {
-        MathsApp {
-            styled: None,
-            step_key: None,
-            dialog: None,
-            tools: Default::default(),
-            handwriting: Default::default(),
-            training: None,
-            drive: Default::default(),
-            update_started: false,
-            pending_quit: false,
-            teacher_stash: None,
-            exam_lib: Default::default(),
-            picked_text: None,
-        }
-    }
 }
 
 /// Narrower than this (in points) is a phone held upright: panels give way to the slide.
@@ -206,14 +190,12 @@ impl SlideApp {
     /// Run one of the commands [`owns`] names.
     pub(crate) fn run_maths(&mut self, id: &str, p: &Value) -> Result<Value, String> {
         match id {
-            "view.appearance" => {
-                match p.get("mode").and_then(Value::as_str) {
-                    Some("system") => self.ui.maths.follow_system = true,
-                    Some("light") => (self.ui.maths.follow_system, self.ui.brightness) = (false, theme::Brightness::Light),
-                    Some("dark") => (self.ui.maths.follow_system, self.ui.brightness) = (false, theme::Brightness::Dark),
-                    _ => return Err("mode must be system, light or dark".into()),
-                }
-            }
+            "view.appearance" => match p.get("mode").and_then(Value::as_str) {
+                Some("system") => self.ui.maths.follow_system = true,
+                Some("light") => (self.ui.maths.follow_system, self.ui.brightness) = (false, theme::Brightness::Light),
+                Some("dark") => (self.ui.maths.follow_system, self.ui.brightness) = (false, theme::Brightness::Dark),
+                _ => return Err("mode must be system, light or dark".into()),
+            },
             "show.teacher" => {
                 let on = self.flag(p, self.show.as_ref().is_some_and(|s| s.teacher.is_some()));
                 self.set_teacher_mode(on);
@@ -296,6 +278,18 @@ impl SlideApp {
             }
             _ => true,
         });
+    }
+
+    /// Save what the maths tools keep between runs. Part of leaving: on a Mac the process can end
+    /// before the host's own exit hook runs.
+    pub(crate) fn keep_maths(&mut self) {
+        if let Some(keep) = self.services.maths.keep_tools.as_mut() {
+            keep(&self.maths.tools);
+        }
+        // Handwriting is saved after every change; this is a last try if that failed.
+        if self.maths.handwriting.is_unsaved() {
+            self.keep_handwriting();
+        }
     }
 
     /// A maths dialog or the handwriting screen is up: keys and commands are its own.

@@ -53,10 +53,7 @@ pub(super) fn view_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .arrangement(Arrangement::Stacked)
             .show(ui);
         Stack::new().show(ui, |ui, _| {
-            Checkbox::new(Bind::given(app.ui.maths.keep_annotations_on_advance))
-                .command("show.teacherKeep")
-                .label("Keep marks on advance")
-                .show(ui);
+            Checkbox::new(Bind::given(app.ui.maths.keep_annotations_on_advance)).command("show.teacherKeep").label("Keep marks on advance").show(ui);
             Button::command(CommandRef::with_params("handwriting.train", json!({"on": true}))).label("Train handwriting…").show(ui);
         });
     });

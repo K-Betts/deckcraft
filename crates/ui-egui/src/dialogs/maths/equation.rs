@@ -4,9 +4,9 @@
 use egui::{Align2, Sense, Stroke, Ui, vec2};
 use serde_json::{Value, json};
 
+use super::Dialog;
 use super::buttons_if;
 use crate::SlideApp;
-use super::Dialog;
 use crate::theme::{self, Tokens};
 
 /// One button on the Equation palette: a picture, its name, and the text it types.

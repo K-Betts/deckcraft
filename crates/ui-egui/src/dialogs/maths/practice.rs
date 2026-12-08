@@ -4,9 +4,9 @@
 use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
+use super::Dialog;
 use super::get_ready::{fresh_seed, question_bank};
 use crate::SlideApp;
-use super::Dialog;
 use crate::theme::Tokens;
 
 /// How many questions a new practice slide can start with.

@@ -13,7 +13,12 @@ use crate::{Services, SlideApp};
 /// `keyboard` gave up on every event while any widget had it.
 #[test]
 fn clipboard_shortcuts_work_while_a_non_text_widget_has_focus() {
-    let mut harness = crate::test_harness::harness_with(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)), |_| {});
+    let mut harness = crate::test_harness::harness_with(
+        Session::with_new(),
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)),
+        |_| {},
+    );
     harness.run_steps(2);
     harness.state_mut().session.execute("shape.insert", &json!({"preset": "rect", "rect": [10, 10, 50, 50]})).unwrap();
     let count = |h: &egui_kittest::Harness<'_, SlideApp>| h.state().session.doc().unwrap().current_slide().unwrap().shapes.len();

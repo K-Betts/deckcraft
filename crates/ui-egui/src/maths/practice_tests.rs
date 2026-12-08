@@ -13,9 +13,14 @@ use deckcraft_engine::cmd::practice::State;
 const TWO_STEP: &str = "Y7 Autumn B3 Expressions and equations · S7 Solve 2-step equations";
 
 fn harness() -> egui_kittest::Harness<'static, SlideApp> {
-    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |app| {
-        app.ui.tab = "Insert".into();
-    });
+    let mut h = crate::test_harness::harness_set_up(
+        Session::with_new(),
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)),
+        |app| {
+            app.ui.tab = "Insert".into();
+        },
+    );
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.run_steps(3);
     h

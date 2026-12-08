@@ -11,8 +11,8 @@ use deckcraft_engine::exam_library::{self, Item, Query};
 use egui::{Align, Layout, Ui, vec2};
 use serde_json::json;
 
-use crate::SlideApp;
 use super::Dialog;
+use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
 /// Most questions listed at once; narrowing the search shows the rest.

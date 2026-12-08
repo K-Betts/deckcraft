@@ -70,7 +70,10 @@ pub(crate) fn open(_app: &SlideApp, ctx: &Context, _params: &Value) -> HostedPar
             Param::new(
                 "language",
                 tl!("Language"),
-                ParamKind::choice(DATE_LANGS.iter().map(|(tag, name)| ((*tag).into(), (*name).into())).collect(), Some(deckcraft_model::defaults::DEFAULT_LANG.into())),
+                ParamKind::choice(
+                    DATE_LANGS.iter().map(|(tag, name)| ((*tag).into(), (*name).into())).collect(),
+                    Some(deckcraft_model::defaults::DEFAULT_LANG.into()),
+                ),
             ),
             // PLAN: plan error: no secondary-text note row in ParamKind
             Param::read_only_text(

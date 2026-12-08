@@ -30,11 +30,6 @@ fn inline_styles(h: &Harness<'_, SlideApp>) -> usize {
     STYLES.iter().filter(|(_, label)| h.query_by_label(label).is_some()).count()
 }
 
-/// Whether the ribbon row overflows the window and shows its scroll arrow.
-fn scrolls(h: &Harness<'_, SlideApp>) -> bool {
-    h.query_by_label("Scroll ribbon right").is_some()
-}
-
 /// The right edge of the rightmost Picture Styles tile in the row.
 fn styles_end(h: &Harness<'_, SlideApp>) -> f32 {
     STYLES.iter().filter_map(|(_, label)| h.query_by_label(label)).map(|node| node.rect().max.x).fold(f32::NEG_INFINITY, f32::max)

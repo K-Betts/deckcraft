@@ -253,6 +253,7 @@ impl SlideApp {
         if let Some(at_exit) = self.at_exit.take() {
             at_exit();
         }
+        self.keep_maths();
         self.sync_settings();
         if let Err(error) = self.store.flush() {
             log::error!("Could not save settings: {error}");
@@ -477,9 +478,11 @@ impl SlideApp {
         let doc_tabs = !training && !show_page && self.session.documents().len() > 1;
         AppShell::new(WindowKey::main())
             .title_bar(|_| None, |ui, cx, app| ribbon::title_bar(app, ui, cx))
-            .top(Slot::new("docTabs").label("Open presentations").visible(doc_tabs).size(SlotSize::Content), |_| None, |ui, _, app| {
-                ribbon::doc_tabs(app, ui)
-            })
+            .top(
+                Slot::new("docTabs").label("Open presentations").visible(doc_tabs).size(SlotSize::Content),
+                |_| None,
+                |ui, _, app| ribbon::doc_tabs(app, ui),
+            )
             .top(Slot::new("ribbon").label("Ribbon").visible(editor).size(SlotSize::Content), |_| None, |ui, _, app| ribbon::show(app, ui))
             .status(editor, |_| None, |ui, _, app| status::status_bar(app, ui))
             .page(

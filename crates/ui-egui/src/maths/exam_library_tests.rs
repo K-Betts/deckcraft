@@ -52,10 +52,15 @@ fn library() -> std::path::PathBuf {
 }
 
 fn harness(dir: Option<&std::path::Path>) -> egui_kittest::Harness<'static, SlideApp> {
-    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)), |app| {
-        app.ui.maths.exam_library_dir = dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-        app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("examLibrary"));
-    });
+    let mut h = crate::test_harness::harness_set_up(
+        Session::with_new(),
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)),
+        |app| {
+            app.ui.maths.exam_library_dir = dir.map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+            app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("examLibrary"));
+        },
+    );
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.run_steps(4);
     h

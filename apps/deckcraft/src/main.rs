@@ -25,6 +25,7 @@ mod build_flavor;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod display;
 mod launch_profile;
+mod maths;
 mod nightly_session;
 mod platform_dir;
 mod process_identity;
@@ -472,14 +473,17 @@ fn main() -> eframe::Result {
                 }
             }
             let mut app = SlideApp::new(ctx, platform)?;
+            app.services.maths = maths::services();
+            if let Location::Dir(dir) = &settings_location {
+                maths::load_prefs(&mut app, dir);
+            }
             // A nightly and a run without preferences let no agents into the window.
             if !nightly && let Location::Dir(dir) = &settings_location {
                 app.with_agents(agents_link(ctx, dir.clone(), control.port.is_some(), listening.as_ref()));
             }
-            if !nightly {
-                // Nightly is managed by ArtCraft Launcher: no self-update prompt or stable feed.
-                app.enable_update_checks();
-            }
+            // No `enable_update_checks()`: upstream's start-up check asks storytold/deckcraft. The
+            // maths edition's own updater (`maths::services`) checks this fork's releases, and only
+            // when the teacher turns that on.
             // AutoRecover: reopen what a previous run left unsaved, then keep it current.
             if std::env::var_os("DECKCRAFT_NO_RECOVERY").is_none() {
                 app.session.recovery_dir = app_dirs::recovery_dir();

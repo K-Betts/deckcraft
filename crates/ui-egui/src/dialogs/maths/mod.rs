@@ -172,4 +172,3 @@ pub(super) fn buttons_if(ui: &mut Ui, ok_label: &str, can_ok: bool) -> (bool, bo
     });
     (ok, cancel)
 }
-

@@ -8,7 +8,8 @@ use crate::theme::Brightness;
 use crate::{Services, SlideApp};
 
 fn harness() -> Harness<'static, SlideApp> {
-    let mut h = crate::test_harness::harness_with(Session::with_new(), Services::default(), Harness::builder().with_size(egui::vec2(1200.0, 800.0)), |_| {});
+    let mut h =
+        crate::test_harness::harness_with(Session::with_new(), Services::default(), Harness::builder().with_size(egui::vec2(1200.0, 800.0)), |_| {});
     h.run_steps(2);
     h
 }

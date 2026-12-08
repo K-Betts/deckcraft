@@ -3,8 +3,8 @@
 use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
-use crate::SlideApp;
 use super::{Dialog, buttons, check};
+use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
 /// The skill picker: search the small steps (by name, topic, keyword or year), narrow by year

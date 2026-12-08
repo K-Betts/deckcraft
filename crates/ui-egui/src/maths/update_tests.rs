@@ -126,7 +126,12 @@ fn restarting_with_nothing_unsaved_asks_the_host_then_closes_the_window() {
 fn the_status_bar_and_dialog_tell_the_teacher_an_update_is_ready() {
     let (services, log) = services();
     log.borrow_mut().state = Some(available());
-    let mut h = crate::test_harness::harness_with(Session::with_new(), services, egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |_| {});
+    let mut h = crate::test_harness::harness_with(
+        Session::with_new(),
+        services,
+        egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)),
+        |_| {},
+    );
     h.run_steps(3);
     assert!(h.query_by_label("Update available").is_some(), "a chip in the status bar");
     h.state_mut().run("app.dialog", json!({"id": "update"})).unwrap();
@@ -142,7 +147,12 @@ fn the_status_bar_and_dialog_tell_the_teacher_an_update_is_ready() {
 fn no_chip_when_up_to_date_and_none_without_a_host_backend() {
     let (services, log) = services();
     log.borrow_mut().state = Some(UpdateState::UpToDate);
-    let mut h = crate::test_harness::harness_with(Session::with_new(), services, egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |_| {});
+    let mut h = crate::test_harness::harness_with(
+        Session::with_new(),
+        services,
+        egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)),
+        |_| {},
+    );
     h.run_steps(3);
     assert!(h.query_by_label("Update available").is_none());
     let mut bare = crate::test_harness::app(Session::with_new(), Services::default());

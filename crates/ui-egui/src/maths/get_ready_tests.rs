@@ -10,9 +10,14 @@ use craft::host::{Picked, ScriptedFiles};
 use deckcraft_engine::Session;
 
 fn harness() -> egui_kittest::Harness<'static, SlideApp> {
-    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |app| {
-        app.ui.tab = "Insert".into();
-    });
+    let mut h = crate::test_harness::harness_set_up(
+        Session::with_new(),
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)),
+        |app| {
+            app.ui.tab = "Insert".into();
+        },
+    );
     // Maths-italic letters (U+1D45B and the like) come from the system's STIX font, which a test
     // machine may not have; the craft fonts do not cover them.
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);

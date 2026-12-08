@@ -355,7 +355,8 @@ impl PreferencesModel for PreferencesDialog {
         );
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
         page.groups = vec![general, editing];
-        let subjects = packs::PACKS.iter().map(|pack| RowSpec::new(pack.id, pack.switch, RowKind::Bool(d.packs.contains(pack.id))).keywords(pack.blurb));
+        let subjects =
+            packs::PACKS.iter().map(|pack| RowSpec::new(pack.id, pack.switch, RowKind::Bool(d.packs.contains(pack.id))).keywords(pack.blurb));
         page.groups.push(GroupSpec::new(Some("Subject tools"), subjects.collect()));
         if self.has_updates {
             page.groups.push(GroupSpec::new(

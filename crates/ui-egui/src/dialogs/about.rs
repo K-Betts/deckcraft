@@ -53,7 +53,9 @@ pub(crate) fn open(app: &mut SlideApp, _ctx: &egui::Context, host: &mut DialogHo
         Some("models") => AboutTab::Models,
         _ => AboutTab::About,
     };
-    Ok(Some(host.open(HostedAbout::new(about_info(app.ui.maths.show_community_links), super::credits::credits()).layout(AboutLayout::Column).tab(tab))))
+    Ok(Some(
+        host.open(HostedAbout::new(about_info(app.ui.maths.show_community_links), super::credits::credits()).layout(AboutLayout::Column).tab(tab)),
+    ))
 }
 
 /// Opens each activated product or contributor link once, including across passes of a frame.
