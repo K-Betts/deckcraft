@@ -221,7 +221,8 @@ impl SlideApp {
             }
             "show.presenter" => {
                 self.ui.presenter_view = self.flag(p, self.ui.presenter_view);
-                return Ok(json!({"on": self.ui.presenter_view, "window": !cfg!(target_arch = "wasm32") || self.services.presenter.is_some()}));
+                // The browser build opens its presentation window itself (`take_show_for_window`).
+                return Ok(json!({"on": self.ui.presenter_view, "window": true}));
             }
             "show.keepCursor" => {
                 self.ui.show_keep_cursor = self.flag(p, self.ui.show_keep_cursor);

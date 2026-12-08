@@ -17,6 +17,11 @@ use craft::ui::runtime::keys::{Intent, with_window_intents};
 use craft::ui::style::{DataColor, SurfaceKind, TypeRole};
 use deckcraft_model::text::TextBody;
 
+/// The time of day. A browser has no `std::time::SystemTime::now` (it aborts there).
+fn wall_clock() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap_or_default()
+}
+
 /// The command scope installed by each presenter window, including a browser popup.
 pub const SHOW_SCOPE: CommandScope = ShowCommands::SCOPE;
 
@@ -104,7 +109,7 @@ pub fn presenter_body(ui: &mut egui::Ui, _cx: &mut BodyCx<'_>, model: &Presenter
                         .role(TypeRole::Heading)
                         .shade(if model.paused { Shade::Muted } else { Shade::Normal })
                         .show(ui);
-                    let clock = cx.env.dates().format(DateTime::from_system(std::time::SystemTime::now(), TimeZone::Local), DateStyle::TIME);
+                    let clock = cx.env.dates().format(DateTime::from_system(wall_clock(), TimeZone::Local), DateStyle::TIME);
                     Text::new(clock).shade(Shade::Muted).show(ui);
                     let template = cx.env.resolve(&Word::plain("Slide {n} of {N}").into());
                     let position = WordTemplate::new(template.as_str())

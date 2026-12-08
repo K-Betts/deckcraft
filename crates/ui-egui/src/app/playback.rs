@@ -205,13 +205,18 @@ impl crate::SlideApp {
     /// the slide it was to start on and the deck as a `.deckcraft` file for the other window.
     /// `None` (and the show kept) when there is no such show or the deck cannot be written.
     pub fn take_show_for_window(&mut self) -> Option<(usize, Vec<u8>)> {
-        let wanted = self.show.as_ref().is_some_and(|s| s.presenter && !s.reading);
+        let wanted = self.show.as_ref().is_some_and(|s| s.presenter_start != crate::show::PresenterStart::Off && !s.reading);
         if !wanted {
             return None;
         }
         let bytes = deckcraft_engine::cmd::file::save_bytes(&self.session.active()?.doc, "deckcraft").ok()?;
         let show = self.show.take()?;
         Some((show.state.slide, bytes))
+    }
+
+    /// Browser, the second window: play the show here, reporting to the presenter view.
+    pub fn start_show_in_window(&mut self, from: usize) {
+        self.start_show_with(from, false, crate::show::PresenterStart::Forced);
     }
 
     /// Starts a show with an explicit presenter mode.

@@ -42,7 +42,7 @@ fn step(app: &mut SlideApp, name: &str) -> Result<String, String> {
     match name {
         "home" => Ok(String::new()),
         "getReady" | "examQuestion" | "examLibrary" => {
-            app.dialog = None;
+            app.maths.dialog = None;
             app.run("app.pack", json!({"id": "maths", "on": true}))?;
             app.run("app.dialog", json!({"id": name}))?;
             Ok(if name == "examLibrary" {
@@ -52,7 +52,7 @@ fn step(app: &mut SlideApp, name: &str) -> Result<String, String> {
             })
         }
         "template" => {
-            app.dialog = None;
+            app.maths.dialog = None;
             let own = deckcraft_engine::templates::personal();
             match own.first() {
                 Some(t) => {

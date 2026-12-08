@@ -91,7 +91,7 @@ async function pages(port) {
   for (const t of targets) {
     if (attached.has(t.id)) continue;
     attached.add(t.id);
-    const who = t.url.includes("deckcraft-audience") ? "window" : "tab";
+    const who = t.url.includes("craft-link") ? "window" : "tab";
     sessions.push({ who, id: t.id, ...(await attach(t, onLine(who))) });
   }
   return targets;
@@ -114,7 +114,7 @@ try {
   sessions.push({ who: "tab", id: first.id, ...tab });
   await tab.send("Page.navigate", { url });
   const steps = [
-    ["a second window opens", (t) => t.filter((x) => x.url.includes("deckcraft-audience")).length === 1],
+    ["a second window opens", (t) => t.filter((x) => x.url.includes("craft-link")).length === 1],
   ];
   if (await waitFor(steps[0][0], port, steps[0][1])) {
     await waitFor("the window starts the show", port, () => seen("presentation window: show started"));
@@ -124,7 +124,7 @@ try {
   if (popup && !problems.length) {
     // The audience presses Escape: the show ends, the window closes, the tab is the editor again.
     for (const type of ["rawKeyDown", "keyUp"]) await popup.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await waitFor("Escape closes the presentation window", port, (t) => !t.some((x) => x.url.includes("deckcraft-audience")));
+    await waitFor("Escape closes the presentation window", port, (t) => !t.some((x) => x.url.includes("craft-link")));
   }
 } finally {
   const exited = new Promise((ok) => browser.once("exit", ok));

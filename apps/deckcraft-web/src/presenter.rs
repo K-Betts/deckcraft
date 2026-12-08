@@ -1,14 +1,18 @@
-//! Browser presenter peer; the audience owns playback and this page emits requests.
+//! Presenter View in the browser. The tab the teacher works in becomes the presenter view (notes,
+//! current and next slide, timer) and opens a second window to drag onto the projector. That
+//! window is this same app: it asks for the deck, plays it, and owns playback; the tab only shows
+//! its snapshots and sends it commands.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use craft::i18n::Word;
 use craft::ui::contract::{Politeness, Props as _, Show as _};
-use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::notices::{Notice, NoticeLayout};
 use craft::ui::primitives::{CachedTexture, Revision, TextureStore, TextureStoreOptions};
 use craft::ui::runtime::env::WindowKey;
-use craft::ui::runtime::frame::FrameInput;
-use craft::ui::shell::{AppShell, embed};
-use craft::web_host::link::{LinkLimits, LinkState, WindowLink};
+use craft::ui::shell::AppShell;
+use craft::web_host::link::{LinkError, LinkLimits, LinkState, WindowLink};
 use craft::web_host::popup::{PopupOpener, PopupPeer};
 use deckcraft_ui_egui::presenter::{Command, Preview, Snapshot, SnapshotDelta, merge};
 // PLAN: assumed pub const SHOW_SCOPE: craft::ui::runtime::commands::CommandScope in presenter_view (show-w7)
@@ -16,7 +20,10 @@ use deckcraft_ui_egui::presenter_view::{NextPic, PresenterModel, PreviewPic, SHO
 use deckcraft_ui_egui::show::{Blank, GridSource};
 
 const MAX_SNAPSHOT: usize = 16 * 1024 * 1024;
-const MAX_COMMAND: usize = 8192;
+/// The biggest deck handed to the presentation window.
+const MAX_DECK: usize = 512 * 1024 * 1024;
+/// How long (milliseconds) the presentation window has to ask for the deck.
+const PATIENCE: f64 = 30_000.0;
 
 fn limits(max_in: usize, max_out: usize) -> LinkLimits {
     let mut limits = LinkLimits::default();
@@ -26,12 +33,59 @@ fn limits(max_in: usize, max_out: usize) -> LinkLimits {
     limits
 }
 
-/// Creates the audience's presenter link; opening it remains a user action.
-pub fn opener(ctx: &egui::Context) -> Option<Box<dyn WindowLink>> {
-    let ctx = ctx.clone();
-    PopupOpener::new("deckcraft", "popup,width=1100,height=700", limits(MAX_COMMAND, MAX_SNAPSHOT), move || ctx.request_repaint())
-        .ok()
-        .map(|link| Box::new(link) as Box<dyn WindowLink>)
+/// The presentation window's end of the link, shared by the app (which sends snapshots and takes
+/// commands through it) and the web shell (which waits on it for the deck).
+#[derive(Clone)]
+pub struct AudienceLink(Rc<RefCell<PopupPeer>>);
+
+impl AudienceLink {
+    /// Connect to the presenter tab that opened this window.
+    pub fn connect(ctx: &egui::Context) -> Result<Self, String> {
+        let wake = ctx.clone();
+        let peer = PopupPeer::connect("deckcraft", limits(MAX_DECK, MAX_SNAPSHOT), move || wake.request_repaint())
+            .ok_or_else(|| "The presenter tab is unavailable".to_owned())?;
+        Ok(Self(Rc::new(RefCell::new(peer))))
+    }
+
+    /// The slide to start on and the deck (base64), once the presenter tab has sent them.
+    pub fn deck(&self) -> Option<(usize, String)> {
+        let payloads = self.0.borrow_mut().take();
+        payloads.iter().find_map(|payload| {
+            let value: serde_json::Value = serde_json::from_str(payload).ok()?;
+            let from = usize::try_from(value.get("from")?.as_u64()?).ok()?;
+            Some((from, value.get("deck")?.as_str()?.to_owned()))
+        })
+    }
+}
+
+impl WindowLink for AudienceLink {
+    fn open(&mut self) -> Result<(), LinkError> {
+        Ok(())
+    }
+
+    fn state(&self) -> LinkState {
+        self.0.borrow().state()
+    }
+
+    fn post(&mut self, payload: &str) -> Result<(), LinkError> {
+        self.0.borrow_mut().post(payload)
+    }
+
+    fn take(&mut self) -> Vec<String> {
+        self.0.borrow_mut().take()
+    }
+
+    fn take_ready(&mut self) -> bool {
+        self.0.borrow_mut().take_ready()
+    }
+
+    /// The show is over: so is this window.
+    fn close(&mut self) {
+        self.0.borrow_mut().close();
+        if let Some(window) = web_sys::window() {
+            let _ = window.close();
+        }
+    }
 }
 
 // Separate variants keep slide zero distinct from either large preview.
@@ -42,9 +96,13 @@ enum Picture {
     Slide(usize),
 }
 
-/// A presenter page with its own show command scope and no playback state.
-pub struct PopupApp {
-    peer: PopupPeer,
+/// The presenter view in the teacher's tab, with its own show command scope and no playback state.
+pub struct Presenter {
+    link: PopupOpener,
+    /// The deck, until the presentation window has asked for it.
+    deck: String,
+    asked: bool,
+    opened_at: f64,
     snapshot: Option<Snapshot>,
     /// The number of the last delta received.
     seq: Option<u64>,
@@ -54,18 +112,21 @@ pub struct PopupApp {
     slides_revision: u64,
 }
 
-impl PopupApp {
-    /// Installs the page runtime and connects to its same-origin audience window.
-    pub fn new(ctx: &egui::Context, install: craft::ui::runtime::InstallSpec) -> Result<Self, String> {
-        embed::install(ctx, install, &UiFonts::new(&I18nScripts)).map_err(|error| error.to_string())?;
+impl Presenter {
+    /// Open the presentation window and show `deck` there from slide `from`. Must run while the
+    /// browser still counts the teacher's click, or the window is blocked.
+    pub fn open(ctx: &egui::Context, from: usize, deck: &[u8]) -> Result<Self, String> {
         let wake = ctx.clone();
-        let peer = PopupPeer::connect("deckcraft", limits(MAX_SNAPSHOT, MAX_COMMAND), move || wake.request_repaint())
-            .ok_or_else(|| "The audience window is unavailable".to_owned())?;
-        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-            document.set_title("Presenter View — DeckCraft");
-        }
+        let mut link = PopupOpener::new("deckcraft", "popup,width=1100,height=700", limits(MAX_SNAPSHOT, MAX_DECK), move || wake.request_repaint())
+            .map_err(|_| "The presentation window is unavailable.".to_owned())?;
+        link.open().map_err(|_| "The browser blocked the presentation window.".to_owned())?;
+        // The slide to start on, and a `.deckcraft` file in base64.
+        let deck = serde_json::json!({"from": from, "deck": deckcraft_engine::cmd::base64_encode(deck)}).to_string();
         Ok(Self {
-            peer,
+            link,
+            deck,
+            asked: false,
+            opened_at: js_sys::Date::now(),
             snapshot: None,
             seq: None,
             textures: TextureStore::in_context(ctx, "deckcraft.popup", TextureStoreOptions::frames()),
@@ -75,13 +136,50 @@ impl PopupApp {
         })
     }
 
+    /// Hand over the deck when asked, and take what the presentation window sent. `Err` when the
+    /// show is over: `Err(None)` normally, `Err(Some(why))` when something went wrong.
+    pub fn tick(&mut self, ctx: &egui::Context) -> Result<(), Option<String>> {
+        if self.link.take_ready() {
+            if self.link.post(&self.deck).is_err() {
+                self.link.close();
+                return Err(Some("The presentation is too big for a second window.".to_owned()));
+            }
+            self.asked = true;
+        }
+        self.receive(ctx);
+        if self.link.state() == LinkState::Closed {
+            return Err(None);
+        }
+        if !self.asked && js_sys::Date::now() - self.opened_at > PATIENCE {
+            self.link.close();
+            return Err(Some("The presentation window did not open.".to_owned()));
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        Ok(())
+    }
+
+    /// The slide the show last reported.
+    pub fn slide(&self) -> Option<usize> {
+        self.snapshot.as_ref().map(|s| s.slide)
+    }
+
+    /// Whether the presentation window is sending its pictures.
+    pub fn connected(&self) -> bool {
+        self.snapshot.is_some()
+    }
+
+    /// Draw the presenter view over the whole page.
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        AppShell::new(WindowKey::main()).page(true, SHOW_SCOPE, |_| None, |ui, cx, view: &mut Self| view.page(ui, cx)).show(ui, self);
+    }
+
     fn receive(&mut self, ctx: &egui::Context) {
         // take drains only this pass's arrivals; a second pass sees no replay of earlier deltas.
-        for payload in self.peer.take() {
+        for payload in self.link.take() {
             let Some(delta) = SnapshotDelta::from_payload(&payload) else { continue };
             if self.seq.is_some_and(|seq| delta.seq != seq.wrapping_add(1)) {
                 // A full inbox dropped a delta, which may have carried an image: ask for every image again.
-                let _ = self.peer.post(&Command::Resync.to_payload());
+                let _ = self.link.post(&Command::Resync.to_payload());
             }
             self.seq = Some(delta.seq);
             if delta.current_changed {
@@ -107,22 +205,10 @@ impl PopupApp {
     }
 
     fn page(&mut self, ui: &mut egui::Ui, cx: &mut craft::ui::contract::BodyCx<'_>) {
-        let notice = if self.peer.state() == LinkState::Closed {
-            Some((deckcraft_ui_egui::tl!("The audience window has closed."), ""))
-        } else if js_sys::Date::now() - self.peer.last_heard() > 10_000.0 {
-            Some((
-                deckcraft_ui_egui::tl!("The audience window is not responding."),
-                deckcraft_ui_egui::tl!("Return to the audience window to resume the connection."),
-            ))
-        } else if self.snapshot.is_none() {
-            Some((deckcraft_ui_egui::tl!("Waiting for the audience window…"), ""))
-        } else {
-            None
-        };
-        if let Some((title, detail)) = notice {
-            Notice::new(craft::theme::variant::Tone::Info, Word::plain(detail))
+        if self.snapshot.is_none() {
+            Notice::new(craft::theme::variant::Tone::Info, Word::plain(""))
                 .id_salt("audience-link-state")
-                .title(Word::plain(title))
+                .title(Word::plain(deckcraft_ui_egui::tl!("Waiting for the presentation window…")))
                 .layout(NoticeLayout::Centred)
                 .announce(Politeness::Polite)
                 .show(ui);
@@ -172,25 +258,7 @@ impl PopupApp {
         let mut out = Vec::new();
         presenter_body(ui, cx, &model, &mut out);
         for command in out {
-            let _ = self.peer.post(&command.to_payload());
+            let _ = self.link.post(&command.to_payload());
         }
-    }
-}
-
-impl eframe::App for PopupApp {
-    fn raw_input_hook(&mut self, ctx: &egui::Context, _input: &mut egui::RawInput) {
-        embed::before_input(ctx, |_| FrameInput::new(deckcraft_ui_egui::theme::root_env()));
-    }
-
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        embed::logic(ctx, || embed::CloseDecision::Close);
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.receive(ui.ctx());
-        // The popup is its own program: it draws in the audience window's language (the system's before the first snapshot).
-        deckcraft_ui_egui::presenter::apply_language(self.snapshot.as_ref());
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-        AppShell::new(WindowKey::main()).page(true, SHOW_SCOPE, |_| None, |ui, cx, app: &mut Self| app.page(ui, cx)).show(ui, self);
     }
 }
