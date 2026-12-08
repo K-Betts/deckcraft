@@ -161,3 +161,38 @@ fn a_typed_equation_survives_saving() {
     let kinds: Vec<bool> = found.map(|r| matches!(r.kind, RunKind::Math { .. })).collect();
     assert_eq!(kinds, [false, true, false]);
 }
+
+/// Units are upright, as the plain letters of the equation's text show; variables are italic.
+#[test]
+fn units_stay_upright() {
+    for (text, want) in [
+        ("cm^2 ", "{cm²} "),
+        ("mm^3 ", "{mm³} "),
+        ("km^2 ", "{km²} "),
+        ("12cm^2 ", "{12cm²} "),
+        ("12 m^2 ", "12 {m²} "),
+        ("2.5 m^3 ", "2.5 {m³} "),
+        ("5m^2 ", "{5m²} "),
+        // On its own, m is a variable.
+        ("y=m^2 ", "{𝑦 = 𝑚²} "),
+        ("m^2 ", "{𝑚²} "),
+        ("xm^2 ", "{𝑥𝑚²} "),
+    ] {
+        assert_eq!(typed(text), want, "{text:?}");
+    }
+}
+
+#[test]
+fn units_are_still_upright_after_saving() {
+    let (mut s, _) = editing();
+    type_in(&mut s, "12 m^2 and cm^2 ");
+    let doc = deckcraft_pptx::import(&deckcraft_pptx::export(&s.doc().unwrap().doc).unwrap()).unwrap();
+    let runs = doc.slides[0].shapes.iter().filter_map(|sh| sh.text.as_ref()).flat_map(|t| &t.paragraphs[0].runs);
+    for omml in runs.filter_map(|r| match &r.kind {
+        RunKind::Math { omml } => Some(omml),
+        _ => None,
+    }) {
+        let again = crate::equation::to_omml(&crate::equation::from_omml(omml).unwrap());
+        assert!(again.contains(r#"<m:sty m:val="p"/></m:rPr><m:t>"#), "{again}");
+    }
+}

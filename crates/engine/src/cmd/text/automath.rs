@@ -1,6 +1,8 @@
 //! Typed maths becoming a real equation: a word such as `x^2` as you type it, or the selected
 //! text on request.
 
+use crate::equation::Expr;
+
 use super::{Arc, Result, Run, RunKind, RunProps, Session, TextBody, TextSel, Value, bad, body_mut, body_of, ed, edit_text, ok};
 
 /// Whether a typed word is clearly maths: a power or a square root, and nothing a web address,
@@ -34,10 +36,51 @@ fn is_maths(word: &str) -> bool {
     depth == 0
 }
 
+/// `e` with the units of length in it as upright text: `mm`, `cm` and `km` anywhere, and `m` only
+/// after a number (`12m^2`, or `3 m^2` with `after_number`), because on its own it is a variable.
+fn upright_units(e: Expr, after_number: bool) -> Expr {
+    let items = match e {
+        Expr::Row(items) => items,
+        one => vec![one],
+    };
+    let number = |e: &Expr| matches!(e, Expr::Text(t) if t.ends_with(|c: char| c.is_ascii_digit()));
+    // The letter an item is, alone or as the base of a power.
+    let letter = |e: &Expr| match e {
+        Expr::Var(c) => Some(*c),
+        Expr::Script { base, .. } => match **base {
+            Expr::Var(c) => Some(c),
+            _ => None,
+        },
+        _ => None,
+    };
+    let mut out: Vec<Expr> = Vec::with_capacity(items.len());
+    let mut items = items.into_iter().peekable();
+    while let Some(item) = items.next() {
+        let starts_word = !matches!(out.last(), Some(Expr::Var(_)));
+        let (unit, item) = match item {
+            Expr::Var(c @ ('c' | 'm' | 'k')) if starts_word && items.peek().and_then(letter) == Some('m') => match items.next() {
+                Some(second) => (format!("{c}m"), second),
+                None => (String::new(), Expr::Var(c)),
+            },
+            other if letter(&other) == Some('m') && out.last().map_or(after_number, number) => ("m".to_string(), other),
+            other => (String::new(), other),
+        };
+        out.push(match item {
+            _ if unit.is_empty() => item,
+            Expr::Script { sub, sup, .. } => Expr::Script { base: Box::new(Expr::Func(unit)), sub, sup },
+            _ => Expr::Func(unit),
+        });
+    }
+    match <[Expr; 1]>::try_from(out) {
+        Ok([one]) => one,
+        Err(many) => Expr::Row(many),
+    }
+}
+
 /// The equation run for `source`, in the formatting `keep`. `None` if it does not read as a
 /// whole equation.
-fn math_run(source: &str, keep: &RunProps) -> Option<Run> {
-    let parsed = crate::equation::parse(source);
+fn math_run(source: &str, keep: &RunProps, after_number: bool) -> Option<Run> {
+    let parsed = upright_units(crate::equation::parse(source), after_number);
     let text = crate::equation::to_plain(&parsed);
     if text.is_empty() || crate::equation::has_empty(&parsed) {
         return None;
@@ -47,6 +90,17 @@ fn math_run(source: &str, keep: &RunProps) -> Option<Run> {
         props: RunProps { font: Some("Cambria Math".into()), ..keep.clone() },
         kind: RunKind::Math { omml: crate::equation::to_omml_sized(&parsed, keep.size) },
     })
+}
+
+/// Whether the word before character `start` of `line` is a number.
+fn follows_number(line: &[char], start: usize) -> bool {
+    let before = line.get(..start).unwrap_or_default();
+    let word = before.iter().rev().skip_while(|c| c.is_whitespace()).take_while(|c| !c.is_whitespace());
+    let mut digit = false;
+    word.into_iter().all(|c| {
+        digit |= c.is_ascii_digit();
+        c.is_ascii_digit() || ".,".contains(*c)
+    }) && digit
 }
 
 /// Whether any of the characters `a..b` of paragraph `para` are already an equation or a field.
@@ -101,7 +155,7 @@ pub(super) fn auto_equation(s: &mut Session) -> Result<bool> {
         return Ok(false);
     }
     let props = ed::props_at(body, (para, start + 1));
-    let Some(run) = math_run(word, &props) else { return Ok(false) };
+    let Some(run) = math_run(word, &props, follows_number(&line, start)) else { return Ok(false) };
     let (typed, len) = (word.to_string(), run.char_len());
     let st = s.doc_mut()?;
     let mut d = (*st.doc).clone();
@@ -165,7 +219,8 @@ pub(super) fn to_equation(s: &mut Session, _p: &Value) -> Result<Value> {
     let start = a.1 + picked.iter().take_while(|c| c.is_whitespace()).count();
     let source: String = picked.iter().collect::<String>().trim().to_string();
     let stop = start + source.chars().count();
-    let run = math_run(&source, &ed::props_at(body, (a.0, start + 1))).ok_or_else(|| bad(ID, "that does not read as a whole equation"))?;
+    let run = math_run(&source, &ed::props_at(body, (a.0, start + 1)), follows_number(&line, start))
+        .ok_or_else(|| bad(ID, "that does not read as a whole equation"))?;
     edit_text(s, |body, t| {
         ed::delete(body, (a.0, start), (a.0, stop));
         let caret = (a.0, start + run.char_len());
