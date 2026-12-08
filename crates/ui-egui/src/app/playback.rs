@@ -205,7 +205,8 @@ impl crate::SlideApp {
     /// the slide it was to start on and the deck as a `.deckcraft` file for the other window.
     /// `None` (and the show kept) when there is no such show or the deck cannot be written.
     pub fn take_show_for_window(&mut self) -> Option<(usize, Vec<u8>)> {
-        let wanted = self.show.as_ref().is_some_and(|s| s.presenter_start != crate::show::PresenterStart::Off && !s.reading);
+        // Teacher Mode stays in this tab: its writing and tools could not follow the show.
+        let wanted = self.show.as_ref().is_some_and(|s| s.presenter_start != crate::show::PresenterStart::Off && !s.reading && s.teacher.is_none());
         if !wanted {
             return None;
         }
