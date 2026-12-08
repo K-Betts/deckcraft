@@ -892,7 +892,8 @@ fn must(n: &Node, name: &str, depth: usize) -> Box<Expr> {
 }
 
 fn chars_to_expr(t: &str, upright: bool, out: &mut Vec<Expr>) {
-    if upright && t.chars().count() > 1 && t.chars().all(|c| c.is_ascii_alphabetic()) {
+    // One upright letter too: the metre in m².
+    if upright && !t.is_empty() && t.chars().all(|c| c.is_ascii_alphabetic()) {
         out.push(Expr::Func(t.to_string()));
         return;
     }
