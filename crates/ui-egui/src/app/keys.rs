@@ -20,7 +20,7 @@ impl SlideApp {
     /// Applies only the raw input this pass receives after the framework has routed owned keys.
     /// A second pass has no earlier pass's events or queued key state to replay.
     pub(super) fn keyboard(&mut self, ctx: &egui::Context) {
-        if crate::dialogs::modal_open(ctx) || self.maths.dialog.is_some() || self.palette_open {
+        if crate::dialogs::modal_open(ctx) || self.maths_has_the_window() || self.palette_open {
             return;
         }
         if self.anim_preview.is_some() {

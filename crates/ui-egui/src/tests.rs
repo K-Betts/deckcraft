@@ -624,9 +624,10 @@ fn preferences_cancel_restores_the_settings_done_keeps_them() {
     let change = |harness: &mut egui_kittest::Harness<'static, SlideApp>| {
         harness.state_mut().run("app.preferences", json!({})).unwrap();
         harness.run_steps(2);
-        // The Appearance drop-down runs this command.
         let other = if dark_before == theme::Brightness::Dark { "light" } else { "dark" };
-        harness.state_mut().run("view.appearance", json!({ "mode": other })).unwrap();
+        let ctx = harness.ctx.clone();
+        let set = json!({"dialog": "top", "field": "appearance", "value": other});
+        crate::dialogs::control(harness.state_mut(), &ctx, "ui.dialog.set", &set).unwrap().unwrap();
         harness.run_steps(1);
         for label in ["Show smart guides", "Snap objects to grid"] {
             harness

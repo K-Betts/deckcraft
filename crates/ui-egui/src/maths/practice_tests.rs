@@ -44,7 +44,7 @@ fn the_dialog_inserts_practice_on_the_chosen_skill_and_one_example() {
     h.state_mut().run("app.dialog", json!({"id": "practice"})).unwrap();
     h.run_steps(3);
     // No skill yet: nothing to insert.
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(2);
     assert_eq!(h.state().session.active().unwrap().doc.slides.len(), before);
 
@@ -59,7 +59,7 @@ fn the_dialog_inserts_practice_on_the_chosen_skill_and_one_example() {
     assert_eq!(h.state().maths.dialog.as_ref().map(|d| d.id.as_str()), Some("practice"));
     h.get_by_label("8").click();
     h.run_steps(2);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert!(h.state().maths.dialog.is_none(), "the dialog closes");
     let st = practice_state(&h).expect("a practice slide");
@@ -72,7 +72,7 @@ fn the_dialog_inserts_practice_on_the_chosen_skill_and_one_example() {
     h.run_steps(2);
     h.get_by_label("One example").click();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let err = h.state().maths.dialog.as_ref().and_then(|d| d.fields.get("error").cloned());
     assert!(h.state().maths.dialog.is_none(), "inserted: {err:?}");

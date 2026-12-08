@@ -42,7 +42,7 @@ fn insert_opens_the_dialog_and_ok_inserts_one_field() {
     assert!(crate::dialogs::open_keys(&h.ctx).iter().any(|key| key == "dateTime"));
     assert_eq!(h.state().session.active().unwrap().history.undo.len(), before);
     let now = deckcraft_text::datetime::DateTime::now_local().unwrap();
-    let sample = deckcraft_text::datetime::field_text("datetime2", Some("en-US"), now).unwrap();
+    let sample = deckcraft_text::datetime::field_text("datetime2", Some("en-GB"), now).unwrap();
     h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Date and Time").get_by_label(&sample).click();
     h.run_steps(1);
     h.get_by_role_and_label(egui::accesskit::Role::Dialog, "Date and Time").get_by_label("OK").click();

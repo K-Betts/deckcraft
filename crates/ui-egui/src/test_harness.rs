@@ -84,7 +84,9 @@ fn window(ctx: &egui::Context, session: Session, services: Services, adjust: imp
                 .build();
         let clipboard = craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::MemoryClipboard::default());
         let mut platform = Platform {
-            install: craft::ui::runtime::InstallSpec::new(Default::default(), Arc::new(craft::window::system::SystemWindows))
+            // Not the system's: on a Mac that reports the real mouse buttons, none held, which cuts off every
+            // simulated drag.
+            install: craft::ui::runtime::InstallSpec::new(Default::default(), Arc::new(craft::window::system::NoWindows))
                 .app_id("deckcraft")
                 .clipboard(clipboard),
             host,

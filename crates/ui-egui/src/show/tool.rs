@@ -37,6 +37,8 @@ pub(crate) struct ShowTool<'a> {
     pub under: Option<Under>,
     /// Actions the page applies after pointer dispatch.
     pub out: &'a mut Out,
+    /// Teacher Mode or the practice bar has the pointer: clicks are theirs, keys still the show's.
+    pub blocked: bool,
 }
 
 /// Actions and the keep-show decision produced by one audience pass.
@@ -142,7 +144,7 @@ impl CanvasTool for ShowTool<'_> {
     }
 
     fn takes(&self, button: PointerButton, _mods: Mods) -> bool {
-        matches!(button, PointerButton::Primary | PointerButton::Secondary)
+        !self.blocked && matches!(button, PointerButton::Primary | PointerButton::Secondary)
     }
 
     fn press(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolAction {

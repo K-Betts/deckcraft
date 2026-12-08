@@ -14,6 +14,7 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
     let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)), |app| {
         app.ui.tab = "Insert".into();
     });
+    h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.run_steps(3);
     h
 }
@@ -53,7 +54,7 @@ fn the_dialog_inserts_a_bank_question_then_a_blank_one_and_rerolls_in_place() {
     h.state_mut().run("app.dialog", json!({"id": "examQuestion"})).unwrap();
     h.run_steps(3);
     assert!(h.query_by_label("Reroll this slide").is_none(), "nothing to reroll yet");
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let (n, texts) = current(&h);
     assert_eq!(n, before + 1);
@@ -99,7 +100,7 @@ fn the_skill_picker_comes_back_to_the_exam_dialog_with_the_skill_and_the_choices
     let field = |k: &str| d.fields.get(k).cloned().unwrap_or_default();
     assert_eq!((field("skill"), field("number")), (TWO_STEP.to_string(), "3".to_string()), "with the skill and what was typed");
     assert!(h.state().ui.maths.get_ready_skill.iter().all(String::is_empty), "Get Ready's choices are untouched");
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let (_, texts) = current(&h);
     let q: String = texts.iter().filter(|(n, _)| n == "Question" || n.ends_with("text")).map(|t| t.1.clone()).collect::<Vec<_>>().join(" ");

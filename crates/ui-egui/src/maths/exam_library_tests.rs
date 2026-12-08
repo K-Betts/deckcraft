@@ -67,14 +67,21 @@ fn slides(h: &egui_kittest::Harness<'static, SlideApp>) -> usize {
 
 #[test]
 fn without_a_folder_the_dialog_says_what_to_choose() {
-    let h = harness(None);
+    let open = |browser: bool| {
+        let builder = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+        let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), builder, |app| {
+            if browser {
+                app.host = app.host.clone().with_files(std::sync::Arc::new(craft::host::ScriptedFiles::new().in_browser()));
+            }
+            app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("examLibrary"));
+        });
+        h.run_steps(4);
+        h
+    };
+    let h = open(true);
     assert!(h.query_by_label_contains("Choose the folder").is_none(), "no folder picker (the browser): nothing to choose");
     assert!(h.query_by_label_contains("no question library").is_some());
-    let mut h = crate::test_harness::harness_set_up(Session::with_new(), Services::default(), egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)), |app| {
-                app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("examLibrary"));
-    });
-    h.run_steps(4);
-    assert!(h.query_by_label_contains("Choose the folder").is_some());
+    assert!(open(false).query_by_label_contains("Choose the folder").is_some());
 }
 
 #[test]

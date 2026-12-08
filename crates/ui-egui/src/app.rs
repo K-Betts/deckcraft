@@ -359,6 +359,8 @@ impl SlideApp {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = raw;
+        // Before the frame's root appearance is read below.
+        self.follow_system_theme(raw.system_theme);
         embed::before_input(ctx, |output| {
             for fired in &output.fired {
                 self.fire(ctx, fired);
@@ -367,10 +369,10 @@ impl SlideApp {
             let commands = CommandInput::new()
                 .catalog(self.catalog.clone())
                 .states(&states)
-                // The maths dialogs are our own windows, so their being open is said here: no command
-                // or shortcut may change the slides behind one.
-                .gate(CommandGate::new((self.session.active().is_some(), self.maths.dialog.is_some()), |&(has_doc, maths_dialog), command| {
-                    !maths_dialog
+                // The maths dialogs and the handwriting screen are our own, so their being open is said
+                // here: no command or shortcut may change the slides behind one.
+                .gate(CommandGate::new((self.session.active().is_some(), self.maths_has_the_window()), |&(has_doc, maths), command| {
+                    !maths
                         && (has_doc
                             || *command == craft::ui::runtime::commands::CommandRef::from(craft::menu::ribbon::BackstageCommands::Back)
                             || catalog::START_SCREEN.contains(&command.id.as_str()))
@@ -446,7 +448,6 @@ impl SlideApp {
             self.host.clone().install(&ctx);
         }
         let started = crate::now_ms();
-        self.follow_system_theme(&ctx);
         self.media.sync_video_textures(&ctx);
         self.sync_backstage();
         self.keyboard(&ctx);

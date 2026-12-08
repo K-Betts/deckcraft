@@ -43,7 +43,7 @@ fn the_dialog_inserts_a_starter_and_rerolls_it_in_place() {
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(3);
     assert!(h.query_by_label("Reroll this slide").is_none(), "nothing to reroll yet");
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert_eq!(slides(&h), before + 5, "the starter and a full-screen slide for each question");
     assert!(h.state().maths.dialog.is_none(), "the dialog closes");
@@ -70,7 +70,7 @@ fn the_dialog_has_a_topic_and_level_for_every_question_and_uses_them() {
         assert!(h.query_by_label(&format!("Question {n}")).is_some(), "a row for question {n}");
     }
     assert!(h.query_by_label("Question 5").is_none());
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let bank = deckcraft_engine::questions::starter().unwrap();
     // The question text follows its number badge on the slide. A fixed question is found in the
@@ -98,7 +98,7 @@ fn choosing_a_level_for_one_question_changes_only_that_question_and_is_remembere
     // The first "Stretch" is the Set-all button; the next four are questions 1 to 4.
     h.query_all_by_label("Stretch").nth(2).unwrap().click();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let slots = h.state().ui.maths.get_ready_slots.clone();
     assert_eq!(slots.iter().map(|s| s.1).collect::<Vec<_>>(), [0, 3, 0, 0], "only question 2 is Stretch");
@@ -117,7 +117,7 @@ fn set_all_works_and_a_slide_always_has_four_questions() {
     assert!(h.query_by_label("Question 5").is_none(), "four questions, no more");
     h.query_all_by_label("Core").next().unwrap().click();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let slots = h.state().ui.maths.get_ready_slots.clone();
     assert_eq!(slots.len(), 4);
@@ -156,7 +156,7 @@ fn removing_and_adding_questions_changes_what_the_starter_can_pick() {
     h.state_mut().ui.maths.get_ready_slots = vec![("Ratio".into(), 0), (String::new(), 0), (String::new(), 0), (String::new(), 0)];
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert!(slide_texts(&h).iter().any(|t| t == "Share 20 in the ratio 2:3"), "{:?}", slide_texts(&h));
 }
@@ -199,7 +199,7 @@ fn a_teacher_searches_the_skills_chooses_one_and_the_question_is_about_it() {
     assert_eq!(h.state().ui.maths.get_ready_skill[0], TWO_STEP);
     assert!(h.state().ui.maths.get_ready_skill[1].is_empty());
     assert!(h.query_by_label_contains("Solve 2-step equations").is_some());
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     // The stretch question for that step is a fraction-in-an-equation: it starts with "Solve".
     let st = h.state().session.active().unwrap();
@@ -379,7 +379,7 @@ fn the_questions_show_at_once_and_follow_what_was_taught() {
     d.fields.insert("h2".into(), "Angles".into());
     h.run_steps(2);
     let before = slides(&h);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert!(h.state().maths.dialog.is_none(), "the dialog closes");
     assert_eq!(slides(&h), before + 5);
@@ -495,7 +495,7 @@ fn look_at_the_dialog_planned_from_a_curriculum() {
     h.render().unwrap().save(format!("{dir}/get-ready-2-pick.png")).unwrap();
     h.get_by_label("Close").click();
     h.run_steps(2);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(4);
     h.render().unwrap().save(format!("{dir}/get-ready-3-slide.png")).unwrap();
 }

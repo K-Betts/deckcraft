@@ -266,6 +266,11 @@ impl SlideApp {
         }
     }
 
+    /// A maths dialog or the handwriting screen is up: keys and commands are its own.
+    pub(crate) fn maths_has_the_window(&self) -> bool {
+        self.maths.dialog.is_some() || self.maths.training.is_some()
+    }
+
     /// Puts the Teacher Mode overlay of a show that is ending (or being turned off) aside.
     pub fn stash_teacher(&mut self) {
         if let Some(t) = self.show.as_mut().and_then(|s| s.teacher.take()) {
@@ -296,9 +301,9 @@ impl SlideApp {
     }
 
     /// Light or dark follows the computer's setting while the teacher has not chosen one.
-    pub(crate) fn follow_system_theme(&mut self, ctx: &egui::Context) {
+    pub(crate) fn follow_system_theme(&mut self, system: Option<egui::Theme>) {
         if self.ui.maths.follow_system
-            && let Some(system) = ctx.input(|i| i.raw.system_theme)
+            && let Some(system) = system
         {
             let want = if system == egui::Theme::Dark { theme::Brightness::Dark } else { theme::Brightness::Light };
             if want != self.ui.brightness {

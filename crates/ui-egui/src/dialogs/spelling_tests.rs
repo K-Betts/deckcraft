@@ -14,7 +14,7 @@ fn spelling_dialog_changes_and_ignores_words() {
     let _gpu = crate::gpu_lock::gpu_lock();
     let aff = "SET UTF-8\nTRY esianrtolcdugmphbyfvkwzxjq\nSFX S Y 1\nSFX S 0 s .\n";
     let dic = "6\nthe/S\nslide/S\nquarter/S\nplan/S\nour\nfor\n";
-    deckcraft_engine::spell::install("en-US", deckcraft_engine::spell::Dictionary::parse(aff.as_bytes(), dic.as_bytes()));
+    deckcraft_engine::spell::install("en-GB", deckcraft_engine::spell::Dictionary::parse(aff.as_bytes(), dic.as_bytes()));
     let mut session = Session::with_new();
     session.execute("slide.layout", &json!({"layout": "blank"})).unwrap();
     let original = "our plan\n— Our plna for teh quarter";
