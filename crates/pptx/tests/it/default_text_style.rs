@@ -2,7 +2,6 @@
 
 use std::io::{Cursor, Read, Write};
 
-use craft_xml::Local;
 use deckcraft_model::{Presentation, defaults};
 
 const PRESENTATION: &str = "ppt/presentation.xml";
@@ -35,13 +34,11 @@ fn assert_empty_after_two_saves(mut presentation: Presentation) {
     for save in 1..=2 {
         let bytes = deckcraft_pptx::export(&presentation).expect("save PPTX");
         let mut package = zip::ZipArchive::new(Cursor::new(&bytes)).expect("open saved package");
-        let mut xml = Vec::new();
-        package.by_name(PRESENTATION).expect("presentation part").read_to_end(&mut xml).expect("read presentation XML");
-        let document = craft_drawingml::xmlx::parse(&xml).expect("parse saved presentation XML");
-        assert!(
-            document.child(Local("defaultTextStyle")).is_none_or(|style| style.elements().next().is_none()),
-            "save {save} must not add inherited text formatting to an empty presentation style"
-        );
+        let mut xml = String::new();
+        package.by_name(PRESENTATION).expect("presentation part").read_to_string(&mut xml).expect("read presentation XML");
+        // The fork's writer is not craft-pptx's, so the saved XML is read as text.
+        let inner = xml.split_once("<p:defaultTextStyle>").and_then(|(_, rest)| rest.split_once("</p:defaultTextStyle>")).map(|(inner, _)| inner);
+        assert!(inner.is_none_or(str::is_empty), "save {save} must not add inherited text formatting to an empty presentation style");
         presentation = deckcraft_pptx::import(&bytes).expect("reopen PPTX");
         assert!(presentation.default_text_style.is_empty(), "reopen {save} must retain the empty style");
     }

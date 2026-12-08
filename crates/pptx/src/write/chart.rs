@@ -191,12 +191,47 @@ fn str_cache(w: &mut W, f: &str, vals: &[String]) {
     w.close("c:strRef");
 }
 
+/// What the model does not hold about a read chart's categories, taken from the XML it was read
+/// from, so that rewriting an edited chart keeps dates as dates.
+#[derive(Default)]
+struct Dates {
+    from_1904: bool,
+    /// The number format of numeric categories (`d/m/yyyy`).
+    format: Option<String>,
+}
+
+impl Dates {
+    fn of(c: &Chart) -> Self {
+        let Some(doc) = c.raw.as_deref().and_then(|raw| crate::xml::parse(raw.as_bytes()).ok()) else { return Self::default() };
+        let from_1904 = doc.root.child("date1904").is_some_and(|d| !matches!(d.attr("val"), Some("0" | "false")));
+        let format = doc
+            .root
+            .find("cat")
+            .and_then(|cat| cat.find("numCache"))
+            .and_then(|n| n.child("formatCode"))
+            .map(|f| f.text())
+            .filter(|f| !f.is_empty() && f != "General");
+        Self { from_1904, format }
+    }
+
+    /// The format and values to write when every category is still a number.
+    fn numbers(&self, categories: &[String]) -> Option<(&str, Vec<Option<f64>>)> {
+        let format = self.format.as_deref()?;
+        let values = categories.iter().map(|v| v.trim().parse::<f64>().ok().filter(|v| v.is_finite()).map(Some)).collect::<Option<Vec<_>>>()?;
+        Some((format, values))
+    }
+}
+
 fn num_cache(w: &mut W, f: &str, vals: &[Option<f64>]) {
+    formatted_cache(w, f, "General", vals);
+}
+
+fn formatted_cache(w: &mut W, f: &str, format: &str, vals: &[Option<f64>]) {
     let vals = capped(vals);
     w.open0("c:numRef");
     w.elt("c:f", f);
     w.open0("c:numCache");
-    w.elt("c:formatCode", "General");
+    w.elt("c:formatCode", format);
     w.val("c:ptCount", vals.len());
     for (i, v) in vals.iter().enumerate() {
         if let Some(v) = v.filter(|v| v.is_finite()) {
@@ -296,7 +331,7 @@ fn point_fills(w: &mut W, s: &Series, g: Group) {
 /// Data points (categories and values counted per series) one chart group writes to its caches.
 const MAX_EXPORT_POINTS: usize = 4_000_000;
 
-fn series(w: &mut W, c: &Chart, s: &Series, i: usize, kind: ChartType, g: Group) {
+fn series(w: &mut W, c: &Chart, s: &Series, i: usize, kind: ChartType, g: Group, dates: &Dates) {
     w.open0("c:ser");
     w.val("c:idx", i);
     w.val("c:order", i);
@@ -379,7 +414,11 @@ fn series(w: &mut W, c: &Chart, s: &Series, i: usize, kind: ChartType, g: Group)
         }
     } else {
         w.open0("c:cat");
-        str_cache(w, &format!("Sheet1!$A$2:$A${last}"), &c.categories);
+        let range = format!("Sheet1!$A$2:$A${last}");
+        match dates.numbers(&c.categories) {
+            Some((format, values)) => formatted_cache(w, &range, format, &values),
+            None => str_cache(w, &range, &c.categories),
+        }
         w.close("c:cat");
         w.open0("c:val");
         num_cache(w, &format!("Sheet1!${0}$2:${0}${last}", col(i + 1)), &s.values);
@@ -559,7 +598,7 @@ fn series_points(c: &Chart, s: &Series, g: Group) -> usize {
     }
 }
 
-fn plot_group(w: &mut W, c: &Chart, kind: ChartType, list: &[(usize, &Series)]) {
+fn plot_group(w: &mut W, c: &Chart, kind: ChartType, list: &[(usize, &Series)], dates: &Dates) {
     let g = group_of(kind);
     let grouping = if kind.percent() {
         "percentStacked"
@@ -608,7 +647,7 @@ fn plot_group(w: &mut W, c: &Chart, kind: ChartType, list: &[(usize, &Series)]) 
             break;
         }
         left = left.saturating_sub(cost);
-        series(w, c, s, *i, kind, g);
+        series(w, c, s, *i, kind, g, dates);
     }
     if c.data_labels {
         data_labels(w, c, true);
@@ -725,7 +764,8 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
     }
     let mut w = W::new();
     w.open("c:chartSpace", A::new().a("xmlns:c", NS_C).a("xmlns:a", NS_A).a("xmlns:r", NS_R));
-    w.val("c:date1904", 0);
+    let dates = Dates::of(c);
+    w.val("c:date1904", i32::from(dates.from_1904));
     w.val("c:roundedCorners", 0);
     w.val("c:style", c.style.clamp(1, 48));
     w.open0("c:chart");
@@ -764,7 +804,7 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
                 })
                 .copied()
                 .collect();
-            plot_group(&mut w, c, k, &list);
+            plot_group(&mut w, c, k, &list, &dates);
         }
         axes(&mut w, c, Group::Bar);
     } else {
@@ -791,7 +831,7 @@ pub fn chart_xml(c: &Chart) -> (Vec<u8>, bool) {
         ) {
             log::warn!("pptx: {} chart written as a column chart", c.kind.label());
         }
-        plot_group(&mut w, c, main, &indexed);
+        plot_group(&mut w, c, main, &indexed, &dates);
         let g = group_of(main);
         if !matches!(g, Group::Pie | Group::Doughnut) {
             axes(&mut w, c, g);
@@ -1331,5 +1371,21 @@ mod cache_cap_tests {
         assert_eq!(capped(&over).len(), MAX_CACHE_POINTS);
         let real = vec![(); 32_000];
         assert_eq!(capped(&real).len(), 32_000);
+    }
+}
+
+#[cfg(test)]
+mod date_category_tests {
+    use super::*;
+
+    #[test]
+    fn an_edited_chart_keeps_its_date_categories_and_1904_system() {
+        let raw = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:date1904 val="1"/><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:idx val="0"/><c:cat><c:numRef><c:numCache><c:formatCode>d/m/yyyy</c:formatCode><c:ptCount val="2"/><c:pt idx="0"><c:v>43000</c:v></c:pt><c:pt idx="1"><c:v>43001</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numRef><c:numCache><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
+        let mut c = crate::read::read_chart_xml(raw.as_bytes()).expect("read the chart");
+        c.series[0].values[0] = Some(5.0);
+        let out = String::from_utf8(chart_xml(&c).0).expect("utf-8");
+        assert!(out.contains(r#"<c:date1904 val="1"/>"#), "{out}");
+        assert!(out.contains("<c:formatCode>d/m/yyyy</c:formatCode>"), "{out}");
+        assert!(out.contains("<c:v>43001</c:v>"), "{out}");
     }
 }
