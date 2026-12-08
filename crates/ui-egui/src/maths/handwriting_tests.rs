@@ -373,6 +373,19 @@ fn export_writes_to_the_chosen_file_or_downloads() {
     }
 }
 
+#[test]
+fn a_file_the_browser_read_is_imported() {
+    let p = trained("8", 2);
+    let answer = Picked::Contents(vec![(EXPORT_NAME.into(), p.to_json().into_bytes())]);
+    let (mut h, _) = harness_with(Services::default(), vec2(1200.0, 800.0));
+    use_files(&mut h, Arc::new(ScriptedFiles::answering([answer]).in_browser()));
+    open(&mut h);
+    h.state_mut().pick_handwriting_import().unwrap();
+    h.run_steps(3);
+    // There was nothing to replace, so it is taken at once.
+    assert_eq!(h.state().maths.handwriting.profile(), &p);
+}
+
 /// Gives the window a scripted file service.
 fn use_files(h: &mut Harness, files: Arc<ScriptedFiles>) {
     let host = h.state().host.clone().with_files(files);

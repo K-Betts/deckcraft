@@ -246,7 +246,13 @@ impl SlideApp {
             // The writing from the last time is still on its slides.
             let mut t = self.maths.teacher_stash.take().unwrap_or_default();
             t.timers.clear();
+            // A browser tab has nowhere to put a presenter window: it would cover the board.
+            let one_tab = cfg!(target_arch = "wasm32") && self.services.presenter.is_none();
             if let Some(show) = self.show.as_mut() {
+                if one_tab {
+                    show.presenter_start = crate::show::PresenterStart::Off;
+                    show.presenter = false;
+                }
                 show.teacher = Some(t);
             }
         } else {

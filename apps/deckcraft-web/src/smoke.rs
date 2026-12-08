@@ -63,6 +63,8 @@ fn step(app: &mut SlideApp, name: &str) -> Result<String, String> {
             }
         }
         "teacher" => {
+            // With Presenter View on, the board must still stay in this tab (checked by the next step).
+            app.run("show.presenter", json!({"on": true}))?;
             app.run("show.teacher", json!({"on": true}))?;
             Ok(String::new())
         }

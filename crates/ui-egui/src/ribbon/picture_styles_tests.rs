@@ -41,14 +41,21 @@ fn a_resize_alone_settles_the_styles_row() {
     // edition's ribbon folds groups that do not fit (`RibbonFit::Reduce`) instead of scrolling.
     const NARROW: f32 = 1280.0;
     const WIDE: f32 = 2600.0;
+    // What a window opened at each width settles to: a resized one must end up the same.
+    let fresh = |width: f32| {
+        let mut h = picture_format(width);
+        h.run_ok();
+        inline_styles(&h)
+    };
+    let (narrow, wide) = (fresh(NARROW), fresh(WIDE));
+    assert!(wide > narrow, "the two widths differ, or this proves nothing: {narrow} and {wide}");
     let mut h = picture_format(NARROW);
     h.run_ok();
-    let narrow = inline_styles(&h);
     h.set_size(egui::vec2(WIDE, 900.0));
     assert!(h.run_ok().is_some(), "the app settles after a resize");
-    assert!(inline_styles(&h) >= narrow.max(1), "a wide window shows the styles");
+    assert_eq!(inline_styles(&h), wide, "growing settles as a window opened wide");
     assert!(styles_end(&h) <= WIDE, "every style sits inside the {WIDE} px window");
     h.set_size(egui::vec2(NARROW, 900.0));
     h.run_ok();
-    assert_eq!(inline_styles(&h), narrow, "shrinking again settles as before");
+    assert_eq!(inline_styles(&h), narrow, "shrinking settles as a window opened narrow");
 }
