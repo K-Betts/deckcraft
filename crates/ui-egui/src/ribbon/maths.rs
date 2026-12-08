@@ -45,6 +45,9 @@ pub(super) fn view_group(app: &mut SlideApp, ui: &mut egui::Ui) {
             if ui.checkbox(&mut keep, "Keep marks on advance").changed() {
                 app.ui.maths.keep_annotations_on_advance = keep;
             }
+            if ui.button("Train handwriting…").on_hover_text("Teach DeckCraft your writing, for Tidy writing in Teacher Mode").clicked() {
+                let _ = app.run("handwriting.train", json!({"on": true}));
+            }
         });
     });
 }

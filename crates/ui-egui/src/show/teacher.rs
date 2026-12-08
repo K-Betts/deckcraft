@@ -2,7 +2,7 @@
 //! the wheel and (for the calculator) the keyboard while it needs them.
 
 use super::{Pos2, Presentation, Rect, Show, SlideApp, Ui};
-use crate::maths::teacher_overlay::Action;
+use crate::maths::teacher_overlay::{Action, TidyReady};
 
 /// Before the show reacts to the pointer: whether Teacher Mode's palette or tools take the
 /// pointer, and whether they take the wheel.
@@ -24,6 +24,7 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
         && let Some(mut t) = show.teacher.take()
     {
         t.set_slide_height(slide.height());
+        t.tidy_ready = TidyReady::of(&app.maths.handwriting);
         let asked = t.ui(ui, full, now, &mut app.maths.tools, app.ui.maths.packs.contains(crate::maths::packs::MATHS));
         show.teacher = Some(t);
         for action in asked {
@@ -41,6 +42,12 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
                     }
                 }
                 Action::Exit => *keep = false,
+                Action::TrainHandwriting => app.set_handwriting_training(true),
+                Action::TidyWriting => {
+                    if let Some(t) = show.teacher.as_mut() {
+                        t.tidy_writing(ui.ctx(), app.maths.handwriting.profile(), now);
+                    }
+                }
             }
         }
     }

@@ -94,6 +94,19 @@ Full status log, one row per landed task: [docs/maths-history.md](docs/maths-his
 - Web build runs in the browser and installs as an offline web app; a private copy runs on a Raspberry Pi behind a staff password.
 - Local Mac install (`packaging/macos/install-local.sh`) with in-app updates.
 
+## Tidy writing: decisions still open (owner)
+
+Teacher Mode can turn trained handwriting into typed text (button in the pen's choices). Not yet
+tried with real finger writing. To decide after trying it:
+
+- **Button or automatic?** It is a button only. "Tidy as I write" (after a pause) was left out: a
+  pause comes mid-sum as easily as at the end.
+- **How much maths layout next?** Powers, fractions and roots stay as ink. Which first, if any?
+- **Erasing typed text** removes the whole line, with either eraser. Is rubbing out single
+  characters needed?
+- **One Undo takes back one whole press**, however many lines it made.
+- **A line written in two colours stays as ink**, so the colour is not lost.
+
 ## Known gaps
 
 - The fidelity report has not yet been run on additional real decks from the owner's private test
