@@ -287,6 +287,8 @@ mod compare_tests;
 #[path = "datetime_tests.rs"]
 mod datetime_tests;
 #[cfg(test)]
+mod doc_tabs_tests;
+#[cfg(test)]
 mod eyedropper_tests;
 #[cfg(test)]
 mod field_frame_tests;
