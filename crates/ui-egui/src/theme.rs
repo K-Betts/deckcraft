@@ -85,23 +85,23 @@ impl Tokens {
     pub fn dark() -> Self {
         Tokens {
             dark: true,
-            chrome: Color32::from_rgb(0x26, 0x26, 0x26),
-            card: Color32::from_rgb(0x33, 0x33, 0x33),
-            card_border: Color32::from_rgb(0x44, 0x44, 0x44),
-            text_field: Color32::from_rgb(0x2A, 0x2A, 0x2A),
-            canvas: Color32::from_rgb(0x1E, 0x1E, 0x1E),
-            text: Color32::from_rgb(0xEE, 0xEE, 0xEE),
-            text_dim: Color32::from_rgb(0xBB, 0xBB, 0xBB),
-            text_faint: Color32::from_rgb(0x88, 0x88, 0x88),
-            border: Color32::from_rgb(0xD6, 0xD6, 0xD6),
-            separator: Color32::from_rgb(0x48, 0x48, 0x48),
-            hover: Color32::from_rgb(0x40, 0x40, 0x40),
-            pressed: Color32::from_rgb(0x4C, 0x4C, 0x4C),
-            selected: Color32::from_rgb(0x47, 0x47, 0x47),
-            accent: Color32::from_rgb(0xF2, 0x6B, 0x1D),
-            accent_text: Color32::WHITE,
-            contextual: Color32::from_rgb(0xF5, 0x8A, 0x4B),
-            selection: Color32::from_rgb(0xF2, 0x6B, 0x1D),
+            chrome: Color32::from_rgb(0x16, 0x18, 0x1D),
+            card: Color32::from_rgb(0x1F, 0x22, 0x2A),
+            card_border: Color32::from_rgb(0x2E, 0x32, 0x3D),
+            text_field: Color32::from_rgb(0x1A, 0x1D, 0x24),
+            canvas: Color32::from_rgb(0x10, 0x12, 0x16),
+            text: Color32::from_rgb(0xEC, 0xEE, 0xF3),
+            text_dim: Color32::from_rgb(0xB3, 0xB8, 0xC6),
+            text_faint: Color32::from_rgb(0x8B, 0x91, 0xA1),
+            border: Color32::from_rgb(0x3A, 0x3F, 0x4C),
+            separator: Color32::from_rgb(0x2E, 0x32, 0x3D),
+            hover: Color32::from_rgb(0x26, 0x2B, 0x3A),
+            pressed: Color32::from_rgb(0x2F, 0x36, 0x50),
+            selected: Color32::from_rgb(0x27, 0x30, 0x4F),
+            accent: Color32::from_rgb(0x6C, 0x8C, 0xFF),
+            accent_text: Color32::from_rgb(0x0E, 0x12, 0x24),
+            contextual: Color32::from_rgb(0x8F, 0xA8, 0xFF),
+            selection: Color32::from_rgb(0xAA, 0xAA, 0xAA),
             handle_fill: Color32::WHITE,
             handle_stroke: Color32::from_rgb(0x6E, 0x6E, 0x6E),
             guide: Color32::from_rgb(0xF2, 0x8A, 0x4B),
@@ -219,7 +219,7 @@ pub fn font_definitions(extra: &[std::sync::Arc<deckcraft_fonts::FontFace>]) -> 
     // A bold family for headings and selected tabs.
     let mut bold: Vec<String> = names.iter().filter(|(fam, st, _)| *fam == "Inter" && *st == "SemiBold").map(|(_, _, n)| n.clone()).collect();
     bold.extend(defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
-    defs.families.insert(FontFamily::Name("bold".into()), bold);
+    defs.families.insert(FontFamily::Name(craft::ui::fonts::SEMIBOLD.into()), bold);
     // Hack is already bundled for Monospace and covers the interface's arrows and triangles.
     // Keep it after every proportional face so ordinary text metrics stay unchanged.
     if defs.font_data.contains_key("Hack") {
@@ -260,7 +260,7 @@ pub fn add_fallback_faces(defs: &mut FontDefinitions, faces: &[std::sync::Arc<de
 }
 
 pub fn bold(size: f32) -> egui::FontId {
-    egui::FontId::new(size, FontFamily::Name("bold".into()))
+    egui::FontId::new(size, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into()))
 }
 
 pub fn font(size: f32) -> egui::FontId {
@@ -286,6 +286,8 @@ pub fn app_sizes() -> std::sync::Arc<craft::theme::AppSizes> {
 pub fn root_env() -> craft::ui::runtime::env::RootEnv {
     let mut root = craft::ui::runtime::env::RootEnv::new();
     root.sizes = app_sizes();
+    // The maths edition's one accent, cobalt, in place of the suite theme's.
+    root = root.accent(Some(craft::theme::Rgba::rgb(0x2B, 0x59, 0xFF)));
     root.values.set(craft::ui::text::NumberLook::Inline);
     root.values.set(craft::ui::text::NumberPrecision::Hundredths);
     root.values.set(craft::ui::runtime::env::InchSpelling::Mark);
@@ -310,7 +312,7 @@ mod tests {
         let mut out = vec![];
         ctx.fonts_mut(|f| {
             for size in [11.0, 12.0, 13.0, 16.0] {
-                for family in [egui::FontFamily::Proportional, egui::FontFamily::Name("bold".into())] {
+                for family in [egui::FontFamily::Proportional, egui::FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
                     let font = egui::FontId::new(size, family);
                     for c in text.chars() {
                         assert!(f.has_glyph(&font, c), "no font supplies {c:?} at {size} px in {font:?}");
@@ -341,7 +343,7 @@ mod tests {
         assert!(defs.families.contains_key(&FontFamily::Proportional));
         // The production font policy still owns the UI families: craft faces first, then egui's.
         let ours = super::font_definitions(&[]);
-        assert!(ours.families.contains_key(&FontFamily::Name("bold".into())));
+        assert!(ours.families.contains_key(&FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())));
         assert!(ours.font_data.contains_key("Hack"));
     }
 
@@ -364,7 +366,7 @@ mod tests {
         use skrifa::MetadataProvider as _;
         assert!(face.charmap().map('简').is_some(), "the approved fallback supplies the original missing glyph");
         let defs = font_definitions(&[]);
-        for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+        for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
             let chain = &defs.families[&family];
             let chinese = chain.iter().position(|name| name.contains("LXGW WenKai Lite")).unwrap();
             let japanese = chain.iter().position(|name| name.contains("BIZ UDPGothic")).unwrap();
@@ -378,7 +380,7 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |_| {});
         output.textures_delta.clear();
         ctx.fonts_mut(|fonts| {
-            for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+            for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
                 let font = egui::FontId::new(13.0, family);
                 for c in text.chars() {
                     assert!(fonts.has_glyph(&font, c), "the embedded fallback does not supply {c:?} in {font:?}");
@@ -413,7 +415,7 @@ mod tests {
         let defs = super::font_definitions(&[]);
         let names: Vec<_> = defs.font_data.keys().filter(|name| name.contains("Noto Sans Hebrew")).collect();
         assert_eq!(names.len(), 1);
-        for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+        for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
             assert_eq!(defs.families[&family].iter().filter(|name| *name == names[0]).count(), 1);
         }
         let ctx = egui::Context::default();
@@ -421,7 +423,7 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |_| {});
         output.textures_delta.clear();
         ctx.fonts_mut(|fonts| {
-            for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+            for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
                 let font = egui::FontId::new(13.0, family);
                 for c in "עבריתשלוםdeck42".chars() {
                     assert!(fonts.has_glyph(&font, c), "missing language-label glyph {c:?}");

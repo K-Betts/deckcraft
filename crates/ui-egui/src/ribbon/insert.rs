@@ -44,6 +44,8 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
             .arrow_label(crate::i18n::fmt(tl!("{name} options"), &[("name", crate::i18n::t_flat("New Slide").as_str())]))
             .show(ui);
     });
+    // Near the start, so the maths tools stay open when a narrow window folds groups from the end.
+    super::maths::insert_group(app, row);
     row.group(RibbonGroup::new("tables", tl!("Tables"), Icon::Table.id().into()), |ui| {
         let button = Button::new(tl!("Table"))
             .icon(Icon::Table.id())
@@ -199,7 +201,6 @@ pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .show(ui);
         }
     });
-    super::maths::insert_group(app, row);
     row.group(RibbonGroup::new("media", tl!("Media"), Icon::Video.id().into()), |ui| {
         Button::command("app.insertVideoDialog").label(tl!("Video")).icon(Icon::Video.id()).arrangement(Arrangement::Stacked).show(ui);
         Button::command("app.insertAudioDialog").label(tl!("Audio")).icon(Icon::Audio.id()).arrangement(Arrangement::Stacked).show(ui);
