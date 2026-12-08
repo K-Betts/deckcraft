@@ -223,18 +223,26 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>) {
             if task_row(ui, Icon::Help, "Credits", "Credits", "The people and models who built DeckCraft.", true) {
                 let _ = app.run("app.about", json!({}));
             }
-            for (label, url) in
-                [("Join our community on Discord", deckcraft_engine::links::DISCORD), ("Source on GitHub", deckcraft_engine::links::GITHUB)]
-            {
-                Link::new(tl!(label)).url(url).show(ui);
+            if app.ui.maths.show_community_links {
+                for (label, url) in
+                    [("Join our community on Discord", deckcraft_engine::links::DISCORD), ("Source on GitHub", deckcraft_engine::links::GITHUB)]
+                {
+                    Link::new(tl!(label)).url(url).show(ui);
+                }
             }
         });
         Stack::new().sizing(Sizing::Content).show(ui, |ui, _| {
             Text::new(tl!("Appearance")).role(TypeRole::Heading).show(ui);
-            let dark = app.ui.brightness == crate::state::Brightness::Dark;
-            let entries = [Entry::new(false, "Light"), Entry::new(true, "Dark")];
-            if let Some(on) = Select::new(tl!("Appearance"), Bind::given(dark), &entries).show(ui).value() {
-                let _ = app.run("view.dark", json!({"on": on}));
+            let mode = crate::maths::appearance::appearance_mode(app.ui.maths.follow_system, app.ui.brightness);
+            let entries = [Entry::new("system", "Match this computer"), Entry::new("light", "Light"), Entry::new("dark", "Dark")];
+            if let Some(mode) = Select::new(tl!("Appearance"), Bind::given(mode), &entries).show(ui).value() {
+                let _ = app.run("view.appearance", json!({"mode": mode}));
+            }
+            Text::new("DeckCraft has no accounts of its own, and your presentations stay on your device unless you choose Google Drive.")
+                .shade(Shade::Muted)
+                .show(ui);
+            if app.ui.maths.drive_enabled {
+                crate::maths::drive_ui::section(app, ui);
             }
         });
     });

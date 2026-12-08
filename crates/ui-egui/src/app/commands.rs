@@ -204,6 +204,7 @@ impl SlideApp {
             "view.dark" => {
                 let on = self.flag(p, self.ui.brightness == crate::Brightness::Dark);
                 self.ui.brightness = if on { crate::Brightness::Dark } else { crate::Brightness::Light };
+                self.ui.maths.follow_system = false;
             }
             "view.grayscale" => self.ui.grayscale = self.flag(p, self.ui.grayscale),
             "view.newWindow" => return doc_window::command(self, p),
@@ -332,7 +333,7 @@ impl SlideApp {
                 }
             }
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
-            "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
+            "app.saveAsDialog" => self.save_as_dialog(self.default_save_format()),
             "app.exportDialog" => self.open_dialog("export", p.clone()),
             "app.pasteSpecial" => self.open_dialog("pasteSpecial", p.clone()),
             "app.browseThemeDialog" => {

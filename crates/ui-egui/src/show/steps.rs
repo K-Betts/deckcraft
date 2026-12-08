@@ -1,7 +1,7 @@
 //! Reveal Step by Step in the slide show: a click on a line of working, or Tab and Shift+Tab, shows
 //! or hides just that line, without moving the show on.
 
-use super::{ParaState, Presentation, Rect, ShapeId, ShapeState, Show, Timeline, Ui, pos2};
+use super::{ParaState, Presentation, ShapeId, ShapeState, Show, Timeline};
 
 /// A step line shown (`true`) or hidden by hand in a slide show: (shape, line, shown).
 pub(super) type StepMark = (ShapeId, usize, bool);

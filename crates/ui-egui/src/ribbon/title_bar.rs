@@ -17,6 +17,8 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
     let title = if dirty { Title::unsaved(text).mark(UnsavedMark::Edited) } else { Title::new(text) };
     let dark = app.ui.brightness == crate::state::Brightness::Dark;
     let mut switch_appearance = false;
+    // A phone-width bar keeps only the quick-access buttons, Search and Present.
+    let compact = crate::maths::app::is_compact(ui.ctx().content_rect().width());
     // The bar under the OS frame still carries the document's title, centred.
     TitleBar::new().title_when_native().show_titled(
         ui,
@@ -24,13 +26,15 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
         |ui, _| super::qat::bar(app, ui),
         |ui, _| {
             // The icon names the appearance, so the button rests flat in both, as the old title bar's did: no on plate.
-            switch_appearance =
-                IconButton::new(if dark { Icon::Sparkle } else { Icon::Palette }.id()).label(tl!("Light/Dark appearance")).show(ui).clicked();
-            ToggleButton::command(CommandRef::with_params("view.pane", json!({"pane": "comments", "toggle": true})))
-                .label(tl!("Comments"))
-                .icon(Icon::CommentsBubble.id())
-                .icon_only()
-                .show(ui);
+            if !compact {
+                switch_appearance =
+                    IconButton::new(if dark { Icon::Sparkle } else { Icon::Palette }.id()).label(tl!("Light/Dark appearance")).show(ui).clicked();
+                ToggleButton::command(CommandRef::with_params("view.pane", json!({"pane": "comments", "toggle": true})))
+                    .label(tl!("Comments"))
+                    .icon(Icon::CommentsBubble.id())
+                    .icon_only()
+                    .show(ui);
+            }
             Button::command(CommandRef::new("show.fromCurrent")).label(tl!("  Present  ").trim()).variant(Variant::PRIMARY).show(ui);
             IconButton::command(Icon::Search.id(), "app.palette").label(tl!("Search commands")).show(ui);
         },

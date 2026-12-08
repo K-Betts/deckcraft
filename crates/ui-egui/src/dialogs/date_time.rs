@@ -42,7 +42,7 @@ pub(crate) fn open(_app: &SlideApp, ctx: &Context, _params: &Value) -> HostedPar
         let params = vec![
             // A Word keeps its colon: the list's heading reads "Available formats:", as production's does.
             Param::custom("format", Word::plain(tl!("Available formats:")), |ui, fields, _| {
-                let language = fields.text("language").unwrap_or("en-US");
+                let language = fields.text("language").unwrap_or(deckcraft_model::defaults::DEFAULT_LANG);
                 let rows = date_rows(language);
                 if !rows.iter().any(|(kind, _)| Some(*kind) == fields.text("format"))
                     && let Some((kind, _)) = rows.first()
@@ -70,7 +70,7 @@ pub(crate) fn open(_app: &SlideApp, ctx: &Context, _params: &Value) -> HostedPar
             Param::new(
                 "language",
                 tl!("Language"),
-                ParamKind::choice(DATE_LANGS.iter().map(|(tag, name)| ((*tag).into(), (*name).into())).collect(), Some("en-US".into())),
+                ParamKind::choice(DATE_LANGS.iter().map(|(tag, name)| ((*tag).into(), (*name).into())).collect(), Some(deckcraft_model::defaults::DEFAULT_LANG.into())),
             ),
             // PLAN: plan error: no secondary-text note row in ParamKind
             Param::read_only_text(
@@ -88,7 +88,7 @@ pub(crate) fn open(_app: &SlideApp, ctx: &Context, _params: &Value) -> HostedPar
 /// Inserts the accepted date format, falling back when the language cannot draw it.
 pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut DialogHost) -> Result<(), String> {
     let fields = &result.fields;
-    let language = fields.text("language").unwrap_or("en-US");
+    let language = fields.text("language").unwrap_or(deckcraft_model::defaults::DEFAULT_LANG);
     let mut format = fields.text("format").unwrap_or("datetime1");
     let probe = deckcraft_text::datetime::DateTime::new(2026, 10, 9, 20, 5, 7);
     if deckcraft_text::datetime::field_text(format, Some(language), probe).is_none() {

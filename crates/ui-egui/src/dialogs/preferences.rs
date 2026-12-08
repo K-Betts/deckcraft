@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::SlideApp;
+use crate::maths::appearance::appearance_mode;
+use crate::maths::packs;
 use crate::state::Brightness;
 
 /// The settings restored together when Preferences is cancelled.
@@ -46,19 +48,27 @@ pub(crate) struct PrefDraft {
     /// Interface language: [`crate::i18n::AUTO`] or a language code. Cancel writes back the saved
     /// value as it was, even a code this build doesn't offer (`UiState::sanitized` keeps it).
     language: String,
+    // The maths edition's settings.
+    /// Light or dark follows the computer.
+    follow_system: bool,
+    ac_maths: bool,
+    packs: std::collections::BTreeSet<String>,
+    show_community_links: bool,
+    drive_enabled: bool,
+    check_for_updates: bool,
 }
 
 // One order serves the form, automation and both directions of the flags transaction.
 macro_rules! autocorrect_flags {
     ($($field:ident => ($key:literal, $label:literal)),+ $(,)?) => {
-        const FLAG_FIELDS: [(&str, &str); 8] = [$(($key, $label)),+];
+        const FLAG_FIELDS: [(&str, &str); 9] = [$(($key, $label)),+];
 
         impl PrefDraft {
-            fn flags(&self) -> [bool; 8] {
+            fn flags(&self) -> [bool; 9] {
                 [$(self.$field),+]
             }
 
-            fn set_flags(&mut self, flags: [bool; 8]) {
+            fn set_flags(&mut self, flags: [bool; 9]) {
                 let [$($field),+] = flags;
                 $(self.$field = $field;)+
             }
@@ -74,6 +84,7 @@ autocorrect_flags! {
     ac_fractions => ("acFractions", "Replace fractions (1/2) with fraction characters (½)"),
     ac_ordinals => ("acOrdinals", "Ordinals (1st) with superscript"),
     ac_lists => ("acLists", "Automatic bulleted and numbered lists"),
+    ac_maths => ("acMaths", "Turn typed maths such as x^2 and sqrt(2) into equations"),
     autocorrect => ("autocorrect", "Replace text as you type"),
 }
 
@@ -97,6 +108,12 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
         ac_ordinals: prefs.ac_ordinals,
         ac_lists: prefs.ac_lists,
         language: app.ui.language.clone(),
+        follow_system: app.ui.maths.follow_system,
+        ac_maths: prefs.ac_maths,
+        packs: app.ui.maths.packs.clone(),
+        show_community_links: app.ui.maths.show_community_links,
+        drive_enabled: app.ui.maths.drive_enabled,
+        check_for_updates: app.ui.maths.check_for_updates,
     }
 }
 
@@ -104,6 +121,16 @@ pub(crate) fn of(app: &SlideApp) -> PrefDraft {
 pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
     if draft.dark != (app.ui.brightness == Brightness::Dark)
         && let Err(error) = app.run("view.dark", json!({ "on": draft.dark }))
+    {
+        app.set_status(error);
+    }
+    // After `view.dark`, which stops following the computer.
+    app.ui.maths.follow_system = draft.follow_system;
+    app.ui.maths.packs.clone_from(&draft.packs);
+    app.ui.maths.show_community_links = draft.show_community_links;
+    app.ui.maths.check_for_updates = draft.check_for_updates;
+    if draft.drive_enabled != app.ui.maths.drive_enabled
+        && let Err(error) = app.run("app.drive", json!({ "on": draft.drive_enabled }))
     {
         app.set_status(error);
     }
@@ -137,6 +164,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
         ac_fractions,
         ac_ordinals,
         ac_lists,
+        ac_maths,
     );
     if prefs.author != draft.author {
         prefs.author.clone_from(&draft.author);
@@ -146,7 +174,7 @@ pub(crate) fn write(app: &mut SlideApp, draft: &PrefDraft) {
 struct AutoCorrectForm {
     /// Each opening of the form is its own: the dialog's session open state would keep the last close.
     open: bool,
-    flags: [bool; 8],
+    flags: [bool; 9],
     from: String,
     to: String,
     entries: Vec<(String, String)>,
@@ -158,7 +186,7 @@ impl AutoCorrectForm {
         Self { open: true, flags: draft.flags(), from: String::new(), to: String::new(), entries: Vec::new() }
     }
 
-    fn show(&mut self, ui: &mut Ui, actions: &mut Vec<Value>) -> Option<Option<[bool; 8]>> {
+    fn show(&mut self, ui: &mut Ui, actions: &mut Vec<Value>) -> Option<Option<[bool; 9]>> {
         let Self { open, flags, from, to, entries } = self;
         let form = FormDialog::new(tl!("AutoCorrect"), Bind::bound(flags)).opened(Bind::bound(open)).buttons(FormButtons::OkCancel);
         let shown = form.show(ui, |ui, _, flags| {
@@ -268,6 +296,11 @@ struct PreferencesDialog {
     scale_shown: f64,
     autocorrect: Option<AutoCorrectForm>,
     actions: Vec<Value>,
+    /// This build can look for updates, and can use Google Drive.
+    has_updates: bool,
+    has_drive: bool,
+    /// "Check for updates now" was pressed.
+    check_now: bool,
     /// The AI Integrations page, where agents may use the window.
     #[cfg(not(target_arch = "wasm32"))]
     agents: Option<AgentsPart>,
@@ -284,7 +317,14 @@ impl PreferencesModel for PreferencesDialog {
         let general = GroupSpec::new(
             Some(tl!("General")),
             vec![
-                RowSpec::new("dark", tl!("Dark appearance"), RowKind::Bool(d.dark)),
+                RowSpec::new(
+                    "appearance",
+                    "Appearance",
+                    RowKind::choice(
+                        appearance_mode(d.follow_system, if d.dark { Brightness::Dark } else { Brightness::Light }),
+                        vec![Entry::new("system", "Match this computer"), Entry::new("light", "Light"), Entry::new("dark", "Dark")],
+                    ),
+                ),
                 RowSpec::new("uiScale", tl!("Interface size"), RowKind::Custom),
                 RowSpec::new("language", tl!("Interface language"), RowKind::choice(language, languages)),
                 RowSpec::new(
@@ -315,6 +355,29 @@ impl PreferencesModel for PreferencesDialog {
         );
         let mut page = PageSpec::new("preferences", tl!("Preferences"), Vec::new()).resettable(false);
         page.groups = vec![general, editing];
+        let subjects = packs::PACKS.iter().map(|pack| RowSpec::new(pack.id, pack.label, RowKind::Bool(d.packs.contains(pack.id))).keywords(pack.blurb));
+        page.groups.push(GroupSpec::new(Some("Subject tools"), subjects.collect()));
+        if self.has_updates {
+            page.groups.push(GroupSpec::new(
+                Some("Updates"),
+                vec![
+                    RowSpec::new(
+                        "checkForUpdates",
+                        "Check for a newer version when DeckCraft starts (contacts github.com)",
+                        RowKind::Bool(d.check_for_updates),
+                    ),
+                    RowSpec::new("checkNow", "Check for updates now", RowKind::Custom),
+                ],
+            ));
+        }
+        // Only builds that have Drive (the desktop app) offer the switch.
+        if self.has_drive {
+            let row = RowSpec::new("driveEnabled", "Use Google Drive (optional; you sign in on File > Account)", RowKind::Bool(d.drive_enabled));
+            page.groups.push(GroupSpec::new(Some("Google Drive"), vec![row]));
+        }
+        let links = "Show community links (Discord, website, source) in Home and About";
+        let row = RowSpec::new("showCommunityLinks", links, RowKind::Bool(d.show_community_links));
+        page.groups.push(GroupSpec::new(Some("Links"), vec![row]));
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut pages = vec![page];
         #[cfg(not(target_arch = "wasm32"))]
@@ -332,6 +395,9 @@ impl PreferencesModel for PreferencesDialog {
             PrefValue::Float(value) => json!(value),
             _ => return,
         };
+        if self.set_maths_field(key, &json) {
+            return;
+        }
         if set_serde_field(&mut self.draft, key, json).is_ok() && key == "uiScale" {
             self.scale_shown = self.draft.ui_scale;
         }
@@ -362,6 +428,10 @@ impl PreferencesModel for PreferencesDialog {
                     }
                 });
                 before != self.draft.autocorrect
+            }
+            "checkNow" => {
+                self.check_now |= Button::new("Check for updates now…").show(ui).clicks > 0;
+                false
             }
             _ => false,
         }
@@ -429,6 +499,33 @@ impl PreferencesDraft for PreferencesDialog {
 }
 
 impl PreferencesDialog {
+    /// The settings that are not a plain field of the draft: the appearance and the subject tools.
+    /// Returns whether `key` was one of them.
+    fn set_maths_field(&mut self, key: &str, value: &Value) -> bool {
+        let d = &mut self.draft;
+        if key == "appearance" {
+            match value.as_str() {
+                Some("system") => d.follow_system = true,
+                Some(mode @ ("light" | "dark")) => (d.follow_system, d.dark) = (false, mode == "dark"),
+                _ => return false,
+            }
+        } else if key == "dark" {
+            match value.as_bool() {
+                Some(dark) => (d.follow_system, d.dark) = (false, dark),
+                None => return false,
+            }
+        } else if let (Some(pack), Some(on)) = (packs::find(key), value.as_bool()) {
+            if on {
+                d.packs.insert(pack.id.to_string());
+            } else {
+                d.packs.remove(pack.id);
+            }
+        } else {
+            return false;
+        }
+        true
+    }
+
     fn ok_result(&self) -> PreferencesOk {
         PreferencesOk {
             draft: self.draft.clone(),
@@ -510,7 +607,9 @@ impl StackDialog for PreferencesDialog {
         } else {
             value
         };
-        set_serde_field(&mut self.draft, field, value)?;
+        if !self.set_maths_field(field, &value) {
+            set_serde_field(&mut self.draft, field, value)?;
+        }
         if field == "uiScale" {
             self.scale_shown = self.draft.ui_scale;
         }
@@ -533,6 +632,9 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _pa
             draft,
             autocorrect: None,
             actions: Vec::new(),
+            has_updates: app.services.maths.updates.is_some(),
+            has_drive: app.services.maths.drive.is_some(),
+            check_now: false,
             #[cfg(not(target_arch = "wasm32"))]
             agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
         });
@@ -560,6 +662,14 @@ pub(crate) fn pump(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost) {
                 if let Some(form) = host.get_mut::<PreferencesDialog>().and_then(|dialog| dialog.autocorrect.as_mut()) {
                     form.entries = reply.get("entries").cloned().and_then(|entries| serde_json::from_value(entries).ok()).unwrap_or_default();
                 }
+            }
+            Err(error) => app.set_status(error),
+        }
+    }
+    if host.get_mut::<PreferencesDialog>().is_some_and(|dialog| std::mem::take(&mut dialog.check_now)) {
+        match app.run("update.check", json!({})) {
+            Ok(_) => {
+                app.open_dialog("update", Value::Null);
             }
             Err(error) => app.set_status(error),
         }

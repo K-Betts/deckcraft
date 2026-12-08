@@ -1063,7 +1063,8 @@ impl SlideApp {
 /// legacy `.slidecraft`) instead. An untitled document is suggested `<title>.deckcraft`.
 pub(crate) fn save_target(path: Option<&str>, title: &str) -> (String, &'static str, Option<String>) {
     let Some(current) = path.and_then(|p| Path::new(p).file_name()).map(|n| n.to_string_lossy().into_owned()) else {
-        let name = format!("{title}.deckcraft");
+        // A new presentation is suggested as PowerPoint: it opens on the school's computers.
+        let name = format!("{title}.pptx");
         let format = format_for_path(&name);
         return (name, format, None);
     };

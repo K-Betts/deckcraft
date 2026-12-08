@@ -68,7 +68,12 @@ pub(crate) enum Pane {
     Task(String),
 }
 
+/// Width of the thumbnail strip on a phone, so the slide itself keeps most of the screen.
+const COMPACT_THUMBS: f32 = 96.0;
+
 struct Content<'a, 'b> {
+    /// The window's width when it is a phone's: the panes then have fixed sizes.
+    compact: Option<f32>,
     app: &'a RefCell<&'b mut SlideApp>,
     words: &'a TaskPaneWords,
 }
@@ -99,6 +104,10 @@ impl Content<'_, '_> {
     fn apply(&self, requests: Vec<PaneRequest<Pane>>) {
         let mut app = self.app.borrow_mut();
         for request in requests {
+            // The fixed sizes of a phone are not the teacher's choice: they are not saved.
+            if self.compact.is_some() && matches!(request, PaneRequest::Resize(..)) {
+                continue;
+            }
             match request {
                 PaneRequest::Close(Pane::Task(_)) => run(&mut app, "view.pane", json!({"pane": null})),
                 PaneRequest::Resize(Pane::Thumbs, size) => app.ui.thumbs_width = size,
@@ -112,13 +121,21 @@ impl Content<'_, '_> {
 
 impl PaneContent<Pane> for Content<'_, '_> {
     fn spec(&self, pane: &Pane) -> PaneSpec {
-        let (edge, size, min, max) = match pane {
+        let (edge, mut size, mut min, mut max) = match pane {
             Pane::Thumbs => (PaneEdge::Start, 236.0, 150.0, 420.0),
             Pane::Outline => (PaneEdge::Start, 360.0, 240.0, 520.0),
             // Two lines of notes: the notes pane opens at its least height, as 0.19's did.
             Pane::Notes => (PaneEdge::Bottom, 160.0, 78.0, 400.0),
             Pane::Task(_) => (PaneEdge::End, 300.0, 240.0, 520.0),
         };
+        if let Some(width) = self.compact {
+            match pane {
+                Pane::Thumbs => (size, min, max) = (COMPACT_THUMBS, COMPACT_THUMBS, COMPACT_THUMBS),
+                // A task pane takes the whole width; its close button brings the slide back.
+                Pane::Task(_) => (size, min, max) = (width, width, width),
+                _ => {}
+            }
+        }
         let mut spec = PaneSpec::new(self.title(pane), PaneState::docked(edge, size), vec2(size, size));
         spec.movable = false;
         spec.closable = matches!(pane, Pane::Task(_));
@@ -139,10 +156,10 @@ impl PaneContent<Pane> for Content<'_, '_> {
     fn state(&self, pane: &Pane) -> Option<PaneState> {
         let app = self.app.borrow();
         Some(match pane {
-            Pane::Thumbs => PaneState::docked(PaneEdge::Start, app.ui.thumbs_width),
+            Pane::Thumbs => PaneState::docked(PaneEdge::Start, if self.compact.is_some() { COMPACT_THUMBS } else { app.ui.thumbs_width }),
             Pane::Outline => PaneState::docked(PaneEdge::Start, 360.0),
             Pane::Notes => PaneState::docked(PaneEdge::Bottom, app.ui.notes_height),
-            Pane::Task(_) => PaneState::docked(PaneEdge::End, app.ui.pane_width),
+            Pane::Task(_) => PaneState::docked(PaneEdge::End, self.compact.unwrap_or(app.ui.pane_width)),
         })
     }
 
@@ -186,10 +203,12 @@ pub(crate) fn show_editor(app: &mut SlideApp, ui: &mut Ui) {
     } else {
         Vec::new()
     };
+    let width = ui.ctx().content_rect().width();
+    let compact = crate::maths::app::is_compact(width).then_some(width);
     let shared = RefCell::new(app);
-    let mut content = Content { app: &shared, words: &words };
+    let mut content = Content { compact, app: &shared, words: &words };
     let out = PaneArea::new(words.editor.clone(), &outer, &mut content).policy(SidePolicy::OneSlot).show(ui, |ui, _| {
-        let mut notes = Content { app: &shared, words: &words };
+        let mut notes = Content { compact, app: &shared, words: &words };
         let out = PaneArea::new(words.notes.clone(), &inner, &mut notes).policy(SidePolicy::OneSlot).show(ui, |ui, _| {
             crate::canvas::show(&mut shared.borrow_mut(), ui);
         });

@@ -18,6 +18,7 @@ use crate::icons::Icon;
 
 mod files;
 mod info;
+mod maths;
 pub(crate) mod print;
 
 pub use files::split_path;

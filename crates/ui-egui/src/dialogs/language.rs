@@ -108,5 +108,5 @@ pub(crate) fn open(app: &SlideApp, ctx: &Context, _params: &Value) -> HostedPara
 pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut DialogHost) -> Result<(), String> {
     let fields = &result.fields;
     let command = if fields.text("scope") == Some("all") { "format.languageAll" } else { "format.language" };
-    app.run(command, json!({"lang": fields.text("lang").unwrap_or("en-US"), "noProof": fields.bool("noProof").unwrap_or(false)})).map(|_| ())
+    app.run(command, json!({"lang": fields.text("lang").unwrap_or(deckcraft_model::defaults::DEFAULT_LANG), "noProof": fields.bool("noProof").unwrap_or(false)})).map(|_| ())
 }

@@ -97,7 +97,7 @@ pub(crate) fn pane_body(app: &mut SlideApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
     let index = st.selection.slide;
     let Some(slide) = st.current_slide() else { return };
     let body = slide.notes.clone();
-    let lang = notes_lang(slide).unwrap_or_else(|| "en-US".into());
+    let lang = notes_lang(slide).unwrap_or_else(|| deckcraft_model::defaults::DEFAULT_LANG.into());
     let mut notes = to_notes(&body);
     let plain = notes.plain();
     // PLAN: plan error: BodyCx exposes no enclosing container Inner::settle hook for pane mutations and request drains

@@ -5,7 +5,7 @@
 //! until the teacher turns on *Check for updates* in Preferences or presses *Check now*, and
 //! nothing is installed until they press *Update now*.
 
-use egui::{Color32, CornerRadius, Rect, RichText, Sense, Ui, pos2, vec2};
+use egui::{Color32, RichText, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::SlideApp;
@@ -172,23 +172,13 @@ pub fn dialog(app: &mut SlideApp, ui: &mut Ui) -> bool {
     close
 }
 
-/// A small pill in the status bar while an update is waiting. True if it was clicked.
-pub fn status_chip(app: &SlideApp, ui: &mut Ui, rect: Rect) -> bool {
-    let Some(label) = (match app.update_state() {
+/// What the status bar says when an update is waiting (a click opens the update dialog).
+pub fn status_label(app: &SlideApp) -> Option<&'static str> {
+    match app.update_state() {
         Some(UpdateState::Available { .. }) => Some("Update available"),
         Some(UpdateState::Installed) => Some("Restart to finish update"),
         _ => None,
-    }) else {
-        return false;
-    };
-    let t = Tokens::get(ui.ctx());
-    let w = 22.0 + ui.fonts_mut(|f| f.layout_no_wrap(label.into(), theme::font(12.0), t.text).size().x);
-    let r = Rect::from_center_size(pos2(rect.center().x - 40.0, rect.center().y), vec2(w, 18.0));
-    let resp = ui.interact(r, ui.scope_id().with("update_chip"), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    ui.painter().rect_filled(r, CornerRadius::same(9), if resp.hovered() { t.accent.gamma_multiply(0.85) } else { t.accent });
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, theme::font(12.0), t.accent_text);
-    resp.on_hover_text("A newer version of DeckCraft is ready").clicked()
+    }
 }
 
 /// The Home screen card. True if Update was chosen (the dialog opens).

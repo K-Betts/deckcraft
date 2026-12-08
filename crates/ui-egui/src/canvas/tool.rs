@@ -73,7 +73,7 @@ impl<'a> EngineTool<'a> {
     }
 
     fn blocked(&self) -> bool {
-        crate::dialogs::modal_open(self.ctx) || crate::dialogs::top_dialog(self.ctx).is_some()
+        crate::dialogs::modal_open(self.ctx) || crate::dialogs::top_dialog(self.ctx).is_some() || self.app.maths.dialog.is_some()
     }
 
     fn report(&mut self, result: deckcraft_engine::Result<Value>) {
@@ -247,7 +247,14 @@ impl CanvasTool for EngineTool<'_> {
     fn release(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         self.pointer(pointer, cx, PointerKind::Up);
         match pointer.clicks {
-            2 => self.pointer(pointer, cx, PointerKind::DoubleClick),
+            2 => {
+                self.pointer(pointer, cx, PointerKind::DoubleClick);
+                // An equation opens in the Equation dialog, not in the text editor.
+                if self.app.session.execute("equation.source", &json!({})).is_ok_and(|v| !v.is_null()) {
+                    self.run("text.exit", json!({}));
+                    self.app.open_dialog("equation", Value::Null);
+                }
+            }
             3 => self.pointer(pointer, cx, PointerKind::TripleClick),
             _ => {}
         }

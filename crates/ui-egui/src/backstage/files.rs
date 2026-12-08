@@ -25,6 +25,8 @@ enum NewChoice {
     Theme(String),
     Sample,
     Template(String),
+    /// One of the teacher's own template files.
+    Own(String),
 }
 
 struct NewTile {
@@ -64,18 +66,21 @@ fn theme_tiles(query: &str, limit: usize, blank: bool) -> Vec<NewTile> {
     tiles
 }
 
-fn template_tiles(query: &str, limit: usize) -> Vec<NewTile> {
+/// The teacher's own templates first, then the starter decks that match `query`: at most `limit`.
+fn template_tiles(ui: &Ui, query: &str, limit: usize) -> Vec<NewTile> {
     let themes = deckcraft_model::theme::builtin_themes();
-    deckcraft_engine::templates::matching(query)
-        .into_iter()
-        .take(limit)
-        .map(|starter| NewTile {
-            key: NewChoice::Template(starter.name.to_owned()),
-            label: starter.name.to_owned(),
-            detail: starter.summary.to_owned(),
-            theme: themes.iter().find(|theme| theme.name == starter.theme).cloned(),
-        })
-        .collect()
+    let q = query.trim().to_lowercase();
+    let own = super::maths::personal_templates(ui).into_iter().filter(|t| q.is_empty() || t.name.to_lowercase().contains(&q)).map(|template| {
+        let path = template.path.to_string_lossy().to_string();
+        NewTile { detail: format!("Your template: {path}"), key: NewChoice::Own(path), label: template.name, theme: None }
+    });
+    let starters = deckcraft_engine::templates::matching(query).into_iter().map(|starter| NewTile {
+        key: NewChoice::Template(starter.name.to_owned()),
+        label: starter.name.to_owned(),
+        detail: starter.summary.to_owned(),
+        theme: themes.iter().find(|theme| theme.name == starter.theme).cloned(),
+    });
+    own.chain(starters).take(limit).collect()
 }
 
 /// Production's New and Home pages show a theme's picture 160 wide, against the card thumbnail's 128.
@@ -112,7 +117,7 @@ fn show_tiles(app: &mut SlideApp, ui: &mut Ui, label: &'static str, tiles: &[New
                 ]);
             }
         });
-        if matches!(&tile.key, NewChoice::Template(_)) { face.tooltip(tile.detail.clone()) } else { face }
+        if matches!(&tile.key, NewChoice::Template(_) | NewChoice::Own(_)) { face.tooltip(tile.detail.clone()) } else { face }
     });
     for event in out.response.events {
         if let CollectionEvent::Activate(choice) = event {
@@ -125,6 +130,11 @@ fn show_tiles(app: &mut SlideApp, ui: &mut Ui, label: &'static str, tiles: &[New
                 }
                 NewChoice::Template(name) => {
                     let _ = app.run("file.new", json!({"template": name}));
+                }
+                NewChoice::Own(path) => {
+                    if let Err(error) = app.run("file.new", json!({"templateFile": path})) {
+                        app.set_status(error);
+                    }
                 }
                 NewChoice::Sample => {
                     if let Err(error) = deckcraft_engine::sample::open_sample(&mut app.session) {
@@ -193,6 +203,7 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &m
             .show(ui);
         let _ = Text::new(tl!("DeckCraft")).role(TypeRole::Display).show(ui);
     });
+    super::maths::home_cards(app, ui);
     // Plain page headings, as the New page's, with the link to the rest at their end.
     let heading = |title: &'static str| Section::fixed(tl!(title)).strength(HeaderStrength::Heading).quiet_header();
     heading("New")
@@ -208,7 +219,10 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &m
                 out.page = Some(Page::New);
             }
         })
-        .show(ui, |ui, _| show_tiles(app, ui, "Starter templates", &template_tiles("", 3), THEME_ZOOM));
+        .show(ui, |ui, _| {
+            let tiles = template_tiles(ui, "", 3);
+            show_tiles(app, ui, "Starter templates", &tiles, THEME_ZOOM);
+        });
     let files = recent_files(app, &bs.query);
     let empty = recent_empty(&bs.query);
     let shown = RecentList::new(&files)
@@ -223,7 +237,9 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &m
     if app.ui.recent.len() > 8 && clicked(&Link::new(tl!("More presentations")).show(ui)) {
         out.page = Some(Page::Open);
     }
-    let _ = Link::new(tl!("Join the ArtCraft community on Discord")).url(deckcraft_engine::links::DISCORD).show(ui);
+    if app.ui.maths.show_community_links {
+        let _ = Link::new(tl!("Join the ArtCraft community on Discord")).url(deckcraft_engine::links::DISCORD).show(ui);
+    }
 }
 
 /// A blank presentation, every matching theme and the starter templates.
@@ -234,11 +250,12 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs
         .placeholder(tl!("Search for themes and templates"))
         .show(ui);
     let themes = theme_tiles(&bs.query, usize::MAX, false);
-    let templates = template_tiles(&bs.query, usize::MAX);
+    let templates = template_tiles(ui, &bs.query, usize::MAX);
     show_tiles(app, ui, "Themes", &themes, THEME_ZOOM);
     if bs.query.trim().is_empty() || !templates.is_empty() {
         let _ = Text::new(tl!("Templates")).role(TypeRole::Heading).show(ui);
         show_tiles(app, ui, "Starter templates", &templates, THEME_ZOOM);
+        super::maths::templates_folder_hint(ui, &bs.query);
     }
     if themes.is_empty() && templates.is_empty() {
         let _ =

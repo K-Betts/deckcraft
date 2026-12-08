@@ -10,10 +10,9 @@ mod practice;
 mod taught;
 
 use egui::{Color32, Ui, vec2};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::SlideApp;
-use crate::maths::packs;
 use crate::theme::{self, Tokens};
 
 #[cfg(test)]
@@ -174,91 +173,3 @@ pub(super) fn buttons_if(ui: &mut Ui, ok_label: &str, can_ok: bool) -> (bool, bo
     (ok, cancel)
 }
 
-/// What the maths edition adds to Preferences, as it was when the dialog opened.
-pub(super) fn preferences_snapshot(app: &SlideApp) -> Value {
-    json!({
-        "appearance": crate::maths::appearance::appearance_mode(app.ui.maths.follow_system, app.ui.brightness),
-        "packs": app.ui.maths.packs,
-        "communityLinks": app.ui.maths.show_community_links,
-        "drive": app.ui.maths.drive_enabled,
-        "updates": app.ui.maths.check_for_updates,
-    })
-}
-
-/// Puts back the appearance and the maths edition's settings Preferences opened with. `before`
-/// holds upstream's snapshot, with [`preferences_snapshot`] under `maths`.
-pub(super) fn restore_preferences(app: &mut SlideApp, before: &Value) {
-    let Some(maths) = before.get("maths") else { return };
-    if let Some(mode) = maths.get("appearance").and_then(Value::as_str)
-        && mode != crate::maths::appearance::appearance_mode(app.ui.maths.follow_system, app.ui.brightness)
-    {
-        let _ = app.run("view.appearance", json!({ "mode": mode }));
-        // "Match this computer" has no colour of its own: put back the one it had.
-        if let Some(dark) = before.get("dark").and_then(Value::as_bool) {
-            app.ui.brightness = if dark { theme::Brightness::Dark } else { theme::Brightness::Light };
-        }
-    }
-    if let Some(on) = maths.get("drive").and_then(Value::as_bool)
-        && on != app.ui.maths.drive_enabled
-    {
-        let _ = app.run("app.drive", json!({"on": on}));
-    }
-    if let Some(on) = maths.get("updates").and_then(Value::as_bool) {
-        app.ui.maths.check_for_updates = on;
-    }
-    if let Some(on) = maths.get("communityLinks").and_then(Value::as_bool) {
-        app.ui.maths.show_community_links = on;
-    }
-    if let Some(packs) = maths.get("packs").and_then(|p| serde_json::from_value(p.clone()).ok()) {
-        app.ui.maths.packs = packs;
-    }
-}
-
-/// Preferences ▸ General: the Appearance drop-down (Match this computer, Light, Dark).
-pub(super) fn appearance_row(app: &mut SlideApp, ui: &mut Ui) {
-    ui.horizontal(|ui| {
-        ui.label("Appearance");
-        crate::maths::appearance::appearance_picker(app, ui, "prefs_appearance");
-    });
-}
-
-/// Preferences: the Subjects, Updates, Google Drive and Links sections.
-pub(super) fn preferences_sections(app: &mut SlideApp, ui: &mut Ui) {
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new("Subjects").font(theme::bold(13.0)));
-    for pack in packs::PACKS {
-        let mut on = app.pack_on(pack.id);
-        if ui.checkbox(&mut on, format!("{} tools", pack.label)).on_hover_text(pack.blurb).changed() {
-            let _ = app.run("app.pack", json!({"id": pack.id, "on": on}));
-        }
-        ui.label(egui::RichText::new(pack.blurb).size(11.0).color(Tokens::get(ui.ctx()).text_faint));
-    }
-    if app.services.maths.updates.is_some() {
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new("Updates").font(theme::bold(13.0)));
-        let mut auto = app.ui.maths.check_for_updates;
-        if ui.checkbox(&mut auto, "Check for a newer version when DeckCraft starts (contacts github.com)").changed() {
-            let _ = app.run("app.updates", json!({"on": auto}));
-        }
-        if ui.button("Check for updates now…").clicked() {
-            let _ = app.run("update.check", json!({}));
-            app.maths.dialog = Some(Dialog::new("update"));
-        }
-    }
-    // Only builds that have Drive (the desktop app) offer the switch.
-    if app.services.maths.drive.is_some() {
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new("Google Drive").font(theme::bold(13.0)));
-        let mut drive = app.ui.maths.drive_enabled;
-        if ui.checkbox(&mut drive, "Use Google Drive (optional; you sign in on File > Account)").changed() {
-            let _ = app.run("app.drive", json!({"on": drive}));
-        }
-    }
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new("Links").font(theme::bold(13.0)));
-    let mut links = app.ui.maths.show_community_links;
-    if ui.checkbox(&mut links, "Show community links (Discord, website, source) in Home and About").changed() {
-        let _ = app.run("app.communityLinks", json!({"on": links}));
-    }
-    ui.add_space(4.0);
-}

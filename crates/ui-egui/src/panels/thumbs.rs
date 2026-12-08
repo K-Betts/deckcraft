@@ -241,6 +241,12 @@ pub(crate) fn slide_menu(ui: &mut Ui, app: &mut SlideApp, key: u64, opener: &Res
         for id in ["edit.cut", "edit.copy", "edit.paste"] {
             let _ = MenuItem::command(CommandRef::with_params(id, json!({"scope": "slides"}))).show(ui);
         }
+        // Slides copied from another presentation: PowerPoint's paste options.
+        if !app.session.clipboard.slides.is_empty() {
+            for (label, how) in [("Paste, Keep Source Formatting", "keepSource"), ("Paste, Use Destination Theme", "destinationTheme")] {
+                let _ = MenuItem::command(CommandRef::with_params("edit.pasteSpecial", json!({"as": how}))).label(label).show(ui);
+            }
+        }
         let _ = Divider::horizontal().show(ui);
         for id in ["slide.new", "slide.duplicate", "slide.delete"] {
             let _ = MenuItem::command(CommandRef::new(id)).show(ui);

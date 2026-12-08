@@ -178,7 +178,7 @@ fn dictionary_line(info: &Value, words: &Words) -> Label {
                 "No {lang} dictionary is installed, so only common misspellings are found. Put a Hunspell .aff/.dic pair in {folder}.",
             )),
         )
-        .fill(&[("lang", info["lang"].as_str().unwrap_or("en-US")), ("folder", folder)])
+        .fill(&[("lang", info["lang"].as_str().unwrap_or(deckcraft_model::defaults::DEFAULT_LANG)), ("folder", folder)])
         .into()
     }
 }

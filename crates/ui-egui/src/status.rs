@@ -63,23 +63,32 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
     let (lang, no_proof) = crate::dialogs::selected_language(app);
     let language = crate::squiggles::display_lang_name(ui.ctx(), &lang);
     let language = if no_proof { words.language_unchecked.fill(&[("language", &language)]) } else { language };
-    let message = app.fresh_status().map(str::to_owned);
+    // On a phone the bar keeps only the slide number and the view buttons.
+    let compact = crate::maths::app::is_compact(ui.ctx().content_rect().width());
+    let message = app.fresh_status().map(str::to_owned).filter(|_| !compact);
+    let update = crate::maths::update_ui::status_label(app);
     let mut open_language = false;
+    let mut open_update = false;
     Bar::new(words.status_bar.clone(), BarKind::Status)
         .trailing(|ui, _| {
             let env = Env::of(ui);
-            controls(app, ui, &env, &words, document);
+            controls(app, ui, &env, &words, document, compact);
         })
         .show(ui, |ui, _| {
             Text::new(counter.clone()).shade(Shade::Muted).show(ui);
-            let link = with_env(
-                ui,
-                |scope| {
-                    scope.values.set(LinkLook::Plain);
-                },
-                |ui| Link::new(language.clone()).shade(Shade::Muted).tooltip(words.language.clone()).show(ui),
-            );
-            open_language |= link.clicked();
+            if !compact {
+                let link = with_env(
+                    ui,
+                    |scope| {
+                        scope.values.set(LinkLook::Plain);
+                    },
+                    |ui| Link::new(language.clone()).shade(Shade::Muted).tooltip(words.language.clone()).show(ui),
+                );
+                open_language |= link.clicked();
+            }
+            if let Some(label) = update {
+                open_update |= Link::new(label).tooltip("A newer version of DeckCraft is ready").show(ui).clicked();
+            }
             if let Some(message) = &message {
                 StatusMessage::new(message.clone()).tone(Tone::Accent).show(ui);
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
@@ -87,6 +96,9 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
         });
     if open_language {
         app.open_dialog("language", json!({}));
+    }
+    if open_update {
+        app.open_dialog("update", json!({}));
     }
     // On macOS the empty status bar moves the window, as the title bar does. egui gives a drag to the top widget that
     // senses one, so a surface over the whole bar would take the zoom slider's drag, and one under the bar is covered
@@ -140,9 +152,11 @@ fn free_stretches(ui: &Ui, own: &[egui::Id]) -> Vec<egui::Rect> {
     stretches
 }
 
-fn controls(app: &mut SlideApp, ui: &mut Ui, env: &Env, words: &StatusWords, document: Size) {
+fn controls(app: &mut SlideApp, ui: &mut Ui, env: &Env, words: &StatusWords, document: Size, compact: bool) {
     // PLAN: plan error: ribbon-w3 must publish checked view.notes and view.pane {pane: comments, toggle: true} states
-    ToggleButton::command("view.notes").label(words.notes.clone()).icon(Icon::NotesSmall.id()).show(ui);
+    if !compact {
+        ToggleButton::command("view.notes").label(words.notes.clone()).icon(Icon::NotesSmall.id()).show(ui);
+    }
     ToggleButton::command(CommandRef::with_params("view.pane", json!({"pane": "comments", "toggle": true})))
         .label(words.comments.clone())
         .icon(Icon::CommentsSmall.id())
@@ -166,6 +180,10 @@ fn controls(app: &mut SlideApp, ui: &mut Ui, env: &Env, words: &StatusWords, doc
         }
     }
     IconButton::command(Icon::ViewShowSmall.id(), "show.fromCurrent").label(words.slide_show.clone()).show(ui);
+    IconButton::command(Icon::Pen.id(), "show.teacher").label("Teacher Mode").show(ui);
+    if compact {
+        return;
+    }
     Divider::vertical().show(ui);
     IconButton::command(Icon::ZoomOut.id(), "view.zoomOut").label(words.zoom_out.clone()).show(ui);
     let scheme = env.view().get::<ZoomScheme>();

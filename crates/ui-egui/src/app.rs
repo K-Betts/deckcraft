@@ -367,10 +367,13 @@ impl SlideApp {
             let commands = CommandInput::new()
                 .catalog(self.catalog.clone())
                 .states(&states)
-                .gate(CommandGate::new(self.session.active().is_some(), |has_doc, command| {
-                    *has_doc
-                        || *command == craft::ui::runtime::commands::CommandRef::from(craft::menu::ribbon::BackstageCommands::Back)
-                        || catalog::START_SCREEN.contains(&command.id.as_str())
+                // The maths dialogs are our own windows, so their being open is said here: no command
+                // or shortcut may change the slides behind one.
+                .gate(CommandGate::new((self.session.active().is_some(), self.maths.dialog.is_some()), |&(has_doc, maths_dialog), command| {
+                    !maths_dialog
+                        && (has_doc
+                            || *command == craft::ui::runtime::commands::CommandRef::from(craft::menu::ribbon::BackstageCommands::Back)
+                            || catalog::START_SCREEN.contains(&command.id.as_str()))
                 }))
                 .paste_reads_clipboard(true);
             // PLAN: plan error: InterfaceScale::apply is absent; runtime::frame::set_input applies this root Scale.
