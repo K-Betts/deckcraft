@@ -1,24 +1,25 @@
 //! Title bar, ribbon tabs and the ribbon card with every tab's groups.
 
+use craft::menu::ribbon::{RibbonBody, RibbonFit, RibbonLook};
+use craft::menu::{Ribbon, RibbonMenuRequest, RibbonTab};
+use craft::ui::contract::{Bind, BodyCx, Show as _};
+use craft::ui::menu::MenuItem;
+use craft::ui::runtime::commands;
 use deckcraft_engine::Target;
-use deckcraft_model::{ShapeId, ShapeKind, anim::AnimClass};
-use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
+use deckcraft_model::ShapeKind;
+use egui::Ui;
 use serde_json::{Value, json};
 
 use crate::SlideApp;
-use crate::icons::{self, Icon};
-use crate::theme::{self, Tokens};
-use crate::widgets::{
-    self, RIBBON_H, big_button, big_button_ex, color_split, dropdown, group, icon_toggle, rows, small_button, small_button_ex, small_button_named,
-};
+use crate::icons::Icon;
 
 mod animations;
 mod arrange;
 mod chart;
 mod design;
-mod doc_tabs;
+pub(crate) mod diagram_thumbs;
 mod draw;
-pub(crate) mod fold;
+pub(crate) mod fonts;
 mod galleries;
 mod home;
 mod insert;
@@ -26,30 +27,26 @@ mod masters;
 mod maths;
 mod picture_format;
 mod playback;
+pub mod qat;
 mod review;
 mod shape_format;
 mod slide_show;
 mod smartart;
+pub(crate) mod states;
 mod table;
 mod title_bar;
 mod transitions;
 mod view;
 
 use animations::animations;
-pub use animations::paint_anim_tile;
-#[cfg(test)]
-use animations::{animation_effect_rows, marked_options, text_build_id};
-pub use arrange::{align_menu, arrange_menu};
 use chart::chart_design;
 use design::design;
 pub use design::paint_theme_tile;
 pub use doc_tabs::doc_tabs;
 use draw::draw;
-pub use galleries::{cref_param, effects_menu, outline_menu, paint_preset, shapes_gallery};
-pub use home::font_families;
+pub use galleries::{cref_param, preset_outline};
 use home::home;
 use insert::insert;
-pub use insert::table_grid_picker;
 use masters::{handout_master, notes_master, slide_master};
 use picture_format::picture_format;
 use playback::playback;
@@ -57,33 +54,12 @@ use review::review;
 use shape_format::shape_format;
 use slide_show::{record, slide_show};
 use smartart::smartart_design;
-pub use table::paint_table_style;
+pub use states::fmt_state;
 use table::{table_design, table_layout};
-pub use title_bar::{MAC_CONTENT_LEFT, MAC_TITLE_BAR, TITLE_H, title_bar};
-#[cfg(test)]
-use title_bar::{MAC_LIGHT, MAC_LIGHT_PITCH, MAC_LIGHTS_LEFT, title_geometry};
-pub use transitions::paint_transition_tile;
-#[cfg(test)]
-use transitions::transition_effect_rows;
+pub use title_bar::title_bar;
 use transitions::transitions;
+pub(crate) use view::ZoomPick;
 use view::view;
-
-/// Is engine command `id` enabled right now?
-/// Whether `id` names an engine or UI command.
-pub fn known(id: &str) -> bool {
-    deckcraft_engine::find_command(id).is_some() || crate::UI_COMMANDS.iter().any(|c| c.0 == id)
-}
-
-pub fn enabled(app: &SlideApp, id: &str) -> bool {
-    match deckcraft_engine::find_command(id) {
-        Some(c) => (c.enabled)(&app.session).is_ok(),
-        None => crate::UI_COMMANDS.iter().any(|c| c.0 == id),
-    }
-}
-
-fn run(app: &mut SlideApp, id: &str, p: Value) {
-    let _ = app.run(id, p);
-}
 
 /// Which contextual tabs apply to the selection.
 fn contextual(app: &SlideApp) -> Vec<&'static str> {
@@ -130,303 +106,162 @@ fn tab_label(id: &str) -> &str {
 
 const TABS: [&str; 10] = ["Home", "Insert", "Draw", "Design", "Transitions", "Animations", "Slide Show", "Record", "Review", "View"];
 
-/// Height of the tab row, the card's inner padding, its side margin, and the gap under it.
-const TAB_ROW: f32 = 40.0;
-const CARD_PAD: f32 = 12.0;
-const CARD_MARGIN: f32 = 12.0;
-const CARD_GAP: f32 = 8.0;
+/// A ribbon tab's stable identity, independent of its displayed words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum TabKey {
+    /// Opens the backstage without replacing the saved document tab.
+    File,
+    /// A saved document tab key.
+    Tab(&'static str),
+}
+
+struct TabEntry {
+    key: TabKey,
+    label: &'static str,
+    contextual: bool,
+}
+
+// PLAN: plan error: RibbonTab fields are private; tab entries own static keys, labels and contextual roles for both consumers.
+fn tab_entries(app: &SlideApp) -> Vec<TabEntry> {
+    std::iter::once(TabEntry { key: TabKey::File, label: "File", contextual: false })
+        .chain(TABS.into_iter().map(|id| TabEntry { key: TabKey::Tab(id), label: tab_label(id), contextual: false }))
+        .chain(contextual(app).into_iter().map(|id| TabEntry { key: TabKey::Tab(id), label: tab_label(id), contextual: true }))
+        .collect()
+}
+
+fn current_key(app: &SlideApp) -> TabKey {
+    tab_entries(app)
+        .into_iter()
+        .find_map(|entry| match entry.key {
+            TabKey::Tab(id) if id == app.ui.tab => Some(entry.key),
+            _ => None,
+        })
+        .unwrap_or(TabKey::Tab(TABS[0]))
+}
+
+/// The standard tabs followed by the selection's contextual tabs, with saved keys intact.
+pub(crate) fn tabs(app: &SlideApp) -> Vec<RibbonTab<TabKey>> {
+    tab_entries(app)
+        .into_iter()
+        .map(|entry| {
+            // `entry.key` is the tab's saved id; only its caption follows the interface language.
+            let tab = RibbonTab::new(entry.key, tl!(entry.label));
+            if entry.contextual { tab.contextual() } else { tab }
+        })
+        .collect()
+}
+
+fn ribbon_id() -> egui::Id {
+    // This host belongs to the root window; another window needs its own explicit owner.
+    egui::Id::unique((egui::ViewportId::ROOT, "deckcraft.ribbon"))
+}
+
+struct QatPick {
+    remove: bool,
+    id: String,
+    params: Value,
+    label: String,
+    icon: String,
+}
+
+fn qat_menu(ui: &mut Ui, request: &RibbonMenuRequest, _cx: &mut BodyCx<'_>, items: &[qat::QatItem], pick: &mut Option<QatPick>) {
+    let Some(cmd) = &request.command else { return };
+    let remove = items.iter().any(|item| item.same(&cmd.id, &cmd.params));
+    let label = if remove { "Remove from Quick Access Toolbar" } else { "Add to Quick Access Toolbar" };
+    if MenuItem::new(tl!(label)).show(ui).ran {
+        let resolved = commands::resolve(ui.ctx(), cmd.clone());
+        let icon = resolved
+            .icon
+            .as_deref()
+            .and_then(Icon::from_name)
+            .or_else(|| qat::common().into_iter().find(|item| item.id == cmd.id).and_then(|item| Icon::from_name(&item.icon)))
+            .unwrap_or(Icon::More);
+        *pick = Some(QatPick {
+            remove,
+            id: cmd.id.clone(),
+            params: cmd.params.clone(),
+            // The catalogue's English label: a command's state may title it in the interface language.
+            label: resolved.catalog_label.as_deref().unwrap_or(&resolved.label).replace('\n', " "),
+            icon: icon.name().into(),
+        });
+    }
+}
 
 /// Tab row and the ribbon card.
 pub fn show(app: &mut SlideApp, ui: &mut Ui) {
-    let t = Tokens::get(ui.ctx());
-    let ctx_tabs = contextual(app);
-    if !TABS.contains(&app.ui.tab.as_str()) && !ctx_tabs.contains(&app.ui.tab.as_str()) {
-        app.ui.tab = "Home".into();
+    let current = current_key(app);
+    if let TabKey::Tab(id) = current
+        && app.ui.tab != id
+    {
+        app.ui.tab = id.into();
     }
-    // The tab row, then a floating card with room around its contents (the design system's
-    // "roomy ribbon": space between groups instead of rules, rounded, softly raised).
-    let h = TAB_ROW + if app.ui.ribbon_collapsed { 6.0 } else { CARD_PAD * 2.0 + RIBBON_H + CARD_GAP };
-    egui::Panel::top("ribbon").exact_size(h).frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
-        let rect = ui.max_rect();
-        // Tabs: text in a row of pills, the current one a white raised pill with the accent
-        // colour as its text. File comes first and opens the File tab's full-window view
-        // (Backstage), as in PowerPoint.
-        let mut x = rect.min.x + CARD_MARGIN;
-        let y = rect.min.y + 5.0;
-        let pill = |ui: &mut Ui, x: f32, label: &str, id: egui::Id, active: bool, ink: egui::Color32| -> (egui::Response, f32) {
-            let font = if active { theme::bold(13.5) } else { theme::font(13.5) };
-            let w = ui.fonts_mut(|f| f.layout_no_wrap(label.to_string(), font.clone(), t.text).size().x) + 26.0;
-            let r = Rect::from_min_size(pos2(x, y), vec2(w, 30.0));
-            let resp = ui.interact(r, id, Sense::click());
-            // Only File is named for screen readers and tests (as before): naming every tab
-            // would make a tab and a dialog button of the same name ("Insert") ambiguous.
-            if label == "File" {
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-            }
-            if active {
-                ui.painter().add(egui::epaint::Shadow { offset: [0, 1], blur: 6, spread: 0, color: t.shadow }.as_shape(r, CornerRadius::same(15)));
-                ui.painter().rect_filled(r, CornerRadius::same(15), t.card);
-            } else if resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(15), t.hover);
-            }
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, label, font, ink);
-            (resp, w)
-        };
-        {
-            let (resp, w) = pill(ui, x, "File", ui.scope_id().with("tab_file"), false, t.text);
-            if resp.on_hover_text("File (Alt+F)").clicked() {
-                app.open_backstage(crate::backstage::Page::Home);
-            }
-            x += w + 2.0;
-        }
-        let all: Vec<(&str, bool)> = TABS.iter().map(|s| (*s, false)).chain(ctx_tabs.iter().map(|s| (*s, true))).collect();
-        for (name, contextual) in all {
-            let active = app.ui.tab == name;
-            let ink = if active || contextual { if contextual { t.contextual } else { t.accent } } else { t.text_dim };
-            let (resp, w) = pill(ui, x, tab_label(name), ui.scope_id().with(("tab", name)), active, ink);
-            if resp.clicked() {
-                if active {
-                    app.ui.ribbon_collapsed = !app.ui.ribbon_collapsed;
-                } else {
-                    app.ui.tab = name.to_string();
-                    app.ui.ribbon_collapsed = false;
-                }
-            }
-            if resp.double_clicked() {
-                app.ui.ribbon_collapsed = !app.ui.ribbon_collapsed;
-            }
-            x += w + 2.0;
-        }
-        if app.ui.ribbon_collapsed {
-            return;
-        }
-        // The card: white, 16 radius, a hairline and a soft shadow.
-        let card = Rect::from_min_max(
-            pos2(rect.min.x + CARD_MARGIN, rect.min.y + TAB_ROW),
-            pos2(rect.max.x - CARD_MARGIN, rect.min.y + TAB_ROW + CARD_PAD * 2.0 + RIBBON_H),
-        );
-        let corner = CornerRadius::same(theme::radius::SURFACE);
-        ui.painter().add(egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: t.shadow }.as_shape(card, corner));
-        ui.painter().rect_filled(card, corner, t.card);
-        ui.painter().rect_stroke(card, corner, egui::Stroke::new(1.0, t.card_border), egui::StrokeKind::Inside);
-        let inner =
-            Rect::from_min_size(pos2(card.min.x + CARD_MARGIN - 2.0, card.min.y + CARD_PAD), vec2(card.width() - CARD_MARGIN * 2.0 + 4.0, RIBBON_H));
-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Min)));
-        cui.set_clip_rect(inner.expand2(vec2(0.0, 3.0)));
-        cui.spacing_mut().item_spacing.x = 1.0;
-        fold::responsive_tab(app, &mut cui, inner);
-        // A gallery sized from this reads it on the next frame, so a change (a resize, a tab
-        // shown for the first time) asks for one; within half a point it is the same layout.
-        let tab = app.ui.tab.clone();
-        let spare = inner.width() - fold::tab_width(app, &tab).unwrap_or_else(|| cui.min_rect().width());
-        let moved = ui.ctx().data_mut(|d| {
-            let was = d.get_temp::<f32>(spare_room_id(&tab));
-            d.insert_temp(spare_room_id(&tab), spare);
-            was.is_none_or(|was| (was - spare).abs() > 0.5)
+    let tabs = tabs(app);
+    let mut collapsed = app.ui.ribbon_collapsed;
+    let qat_items = app.ui.qat.clone();
+    let mut pick = None;
+    let mut menu = |ui: &mut Ui, request: &RibbonMenuRequest, cx: &mut BodyCx<'_>| qat_menu(ui, request, cx, &qat_items, &mut pick);
+    let output = Ribbon::new("Ribbon", &tabs, Bind::given(current))
+        .id(ribbon_id())
+        .look(RibbonLook::new(30, 17).tabs(3).row(22).arrow(10).one_line(8).body(RibbonBody::Card).untitled().fit(RibbonFit::Scroll))
+        .minimised(Bind::bound(&mut collapsed))
+        .context_menu(&mut menu)
+        .show(ui, |row, key| match key {
+            TabKey::Tab("Home") => home(app, row),
+            TabKey::Tab("Insert") => insert(app, row),
+            TabKey::Tab("Draw") => draw(app, row),
+            TabKey::Tab("Design") => design(app, row),
+            TabKey::Tab("Transitions") => transitions(app, row),
+            TabKey::Tab("Animations") => animations(app, row),
+            TabKey::Tab("Slide Show") => slide_show(app, row),
+            TabKey::Tab("Record") => record(app, row),
+            TabKey::Tab("Review") => review(app, row),
+            TabKey::Tab("View") => view(app, row),
+            TabKey::Tab("Shape Format") => shape_format(app, row),
+            TabKey::Tab("Picture Format") => picture_format(app, row),
+            TabKey::Tab("Table Design") => table_design(app, row),
+            TabKey::Tab("Layout") => table_layout(app, row),
+            TabKey::Tab("Chart Design") => chart_design(app, row),
+            TabKey::Tab(DIAGRAM_TAB_ID) => smartart_design(app, row),
+            TabKey::Tab("Playback") => playback(app, row),
+            TabKey::Tab("Slide Master") => slide_master(app, row),
+            TabKey::Tab("Handout Master") => handout_master(app, row),
+            TabKey::Tab("Notes Master") => notes_master(app, row),
+            TabKey::File | TabKey::Tab(_) => {}
         });
-        if moved {
-            ui.ctx().request_repaint();
+    if collapsed != app.ui.ribbon_collapsed {
+        app.ui.ribbon_collapsed = collapsed;
+    }
+    if let Some(pick) = pick {
+        if pick.remove {
+            let _ = qat::command(app, &json!({"remove": pick.id, "params": pick.params}));
+        } else {
+            // A ribbon caption is an English interface string, not the caller's own text, so the
+            // toolbar shows it in the current language.
+            let _ = qat::add(app, &pick.id, &pick.params, Some((pick.label, false)), Icon::from_name(&pick.icon));
         }
-    });
-}
-
-fn spare_room_id(tab: &str) -> egui::Id {
-    egui::Id::unique(("ribbon_spare_room", tab))
-}
-
-/// The width the tab's groups left free in the ribbon on the last frame it was drawn; negative
-/// when they ran past its edge (folded into More included). A gallery that gives way to the
-/// groups after it sizes itself from this.
-pub(super) fn spare_room(ctx: &egui::Context, tab: &str) -> Option<f32> {
-    ctx.data(|d| d.get_temp::<f32>(spare_room_id(tab)))
-}
-
-/// The groups of the current ribbon tab.
-fn render_tab(app: &mut SlideApp, ui: &mut Ui) {
-    let tab = app.ui.tab.clone();
-    match tab.as_str() {
-        "Home" => home(app, ui),
-        "Insert" => insert(app, ui),
-        "Draw" => draw(app, ui),
-        "Design" => design(app, ui),
-        "Transitions" => transitions(app, ui),
-        "Animations" => animations(app, ui),
-        "Slide Show" => slide_show(app, ui),
-        "Record" => record(app, ui),
-        "Review" => review(app, ui),
-        "View" => view(app, ui),
-        "Shape Format" => shape_format(app, ui),
-        "Picture Format" => picture_format(app, ui),
-        "Table Design" => table_design(app, ui),
-        "Layout" => table_layout(app, ui),
-        "Chart Design" => chart_design(app, ui),
-        "SmartArt Design" => smartart_design(app, ui),
-        "Playback" => playback(app, ui),
-        "Slide Master" => slide_master(app, ui),
-        "Handout Master" => handout_master(app, ui),
-        "Notes Master" => notes_master(app, ui),
-        _ => {}
+    }
+    // A click on a tab comes back as the shown tab; `picked` is the overflow menu's choice.
+    if let Some(key) = output.picked.or(output.shown) {
+        match key {
+            TabKey::File => app.open_backstage(crate::backstage::Page::Home),
+            TabKey::Tab(id) => app.ui.tab = id.into(),
+        }
     }
 }
 
-/// Draw a large ribbon command button, honour its enabled state, run the command on click, and
-/// attach its menu.
-fn big(app: &mut SlideApp, ui: &mut Ui, icon: Icon, label: &str, id: &str, p: Value) {
-    let en = enabled(app, id);
-    let r = big_button(ui, icon, label, en);
-    if id == "insert.dateTime" {
-        let name = label.replace('\n', " ");
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, en, &name));
+/// Reads the shown root ribbon row's scroll authority, including pending jumps.
+pub(crate) fn scroll_position(app: &SlideApp, ctx: &egui::Context) -> craft::behavior::ScrollPos {
+    if app.show.is_some() || app.backstage.is_some() || app.session.active().is_none() {
+        return craft::behavior::ScrollPos::default();
     }
-    let r = r.on_hover_text(tip(id, label));
-    if r.clicked() {
-        run(app, id, p.clone());
-    }
-    crate::qat::ribbon_menu(app, &r, icon, label, id, &p);
+    Ribbon::<TabKey>::scroll_position(ctx, ribbon_id(), &current_key(app))
 }
-
-fn small(app: &mut SlideApp, ui: &mut Ui, icon: Icon, label: &str, id: &str, p: Value) {
-    let en = enabled(app, id);
-    let r = small_button(ui, icon, label, en, false).on_hover_text(tip(id, label));
-    if r.clicked() {
-        run(app, id, p.clone());
-    }
-    crate::qat::ribbon_menu(app, &r, icon, label, id, &p);
-}
-
-fn toggle(app: &mut SlideApp, ui: &mut Ui, icon: Icon, label: &str, id: &str, on: bool) {
-    let en = enabled(app, id);
-    if icon_toggle(ui, icon, &tip(id, label), en, on).clicked() {
-        run(app, id, json!({}));
-    }
-}
-
-fn tip(id: &str, label: &str) -> String {
-    let sc = deckcraft_engine::find_command(id).and_then(|c| c.shortcut).or_else(|| crate::UI_COMMANDS.iter().find(|c| c.0 == id).and_then(|c| c.2));
-    match sc {
-        Some(s) => format!("{label} ({})", pretty_shortcut(s)),
-        None => label.to_string(),
-    }
-}
-
-pub fn pretty_shortcut(s: &str) -> String {
-    if cfg!(target_os = "macos") {
-        s.replace("Cmd+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥").replace("Ctrl+", "⌃")
-    } else {
-        s.replace("Cmd+", "Ctrl+")
-    }
-}
-
-fn scheme(app: &SlideApp) -> deckcraft_color::ColorScheme {
-    app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.scheme())).unwrap_or_else(|| deckcraft_model::Theme::default().colors)
-}
-
-/// The formatting state at the selection (bold, size…).
-pub fn fmt_state(app: &mut SlideApp) -> Value {
-    if app.session.active().is_none_or(|d| d.selection.shapes.is_empty() && d.selection.text.is_none()) {
-        return json!({});
-    }
-    app.session.execute("format.state", &json!({})).unwrap_or_default()
-}
-
-pub fn menu_item(app: &mut SlideApp, ui: &mut Ui, icon: Icon, label: &str, id: &str, p: Value) {
-    let en = enabled(app, id);
-    let r = small_button(ui, icon, label, en, false);
-    if r.clicked() {
-        run(app, id, p);
-        ui.close();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use deckcraft_model::anim::TextBuild;
-
-    /// Paints one transition tile and one animation tile and returns the colour of every label.
-    fn tile_label_colours(dark: bool) -> Vec<Color32> {
-        let ctx = egui::Context::default();
-        ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
-        let r = Rect::from_min_size(pos2(0.0, 0.0), vec2(80.0, 60.0));
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-            paint_transition_tile(ui.painter(), r, ("fade", "Fade"));
-            paint_anim_tile(ui.painter(), r, "Appear", AnimClass::Entrance, true);
-        });
-        out.textures_delta.clear();
-        out.shapes
-            .iter()
-            .flat_map(|c| match &c.shape {
-                egui::Shape::Text(s) => s.galley.job.sections.iter().map(|x| x.format.color).collect(),
-                _ => Vec::new(),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn ribbon_tile_labels_follow_the_theme() {
-        // #159: the transition and animation tiles were always painted with the light palette,
-        // so their labels were dark grey on the dark ribbon.
-        let dark = tile_label_colours(true);
-        assert_eq!(dark, vec![Tokens::dark().text; 2]);
-        let light = tile_label_colours(false);
-        assert_eq!(light, vec![Tokens::light().text; 2]);
-    }
-
-    fn marked(rows: Vec<(&str, bool)>) -> Vec<&str> {
-        rows.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect()
-    }
-
-    #[test]
-    fn effect_options_mark_only_the_stored_choice() {
-        assert_eq!(marked(transition_effect_rows("push", Some("l"))), vec!["l"]);
-        assert_eq!(transition_effect_rows("push", Some("l")).into_iter().map(|(_, on)| on).collect::<Vec<_>>(), vec![false, false, true, false]);
-        assert_eq!(marked(transition_effect_rows("fade", Some("throughBlack"))), vec!["throughBlack"]);
-        assert!(marked(transition_effect_rows("push", Some("missing"))).is_empty());
-        assert!(transition_effect_rows("none", None).is_empty());
-        assert_eq!(marked(transition_effect_rows("cut", Some(""))), vec![""]);
-        assert_eq!(marked(animation_effect_rows("fly", AnimClass::Entrance, Some("l"))), vec!["l"]);
-        assert!(marked(animation_effect_rows("fly", AnimClass::Entrance, Some("nope"))).is_empty());
-        assert!(animation_effect_rows("appear", AnimClass::Entrance, Some("l")).is_empty());
-        assert_eq!(marked(marked_options(&["asOne", "byParagraph"], Some(text_build_id(TextBuild::ByParagraph)))), vec!["byParagraph"]);
-        assert_eq!(marked(marked_options(&["asOne", "byParagraph"], Some(text_build_id(TextBuild::AsOne)))), vec!["asOne"]);
-        assert!(marked(marked_options(&["asOne", "byParagraph"], Some(text_build_id(TextBuild::ByWord)))).is_empty());
-    }
-}
-
-#[cfg(test)]
-mod effects_tests;
-pub mod qat;
 
 #[cfg(test)]
 mod master_layout_tests;
 
 #[cfg(test)]
-mod icons_popup_tests;
-
-#[cfg(test)]
-mod add_animation_menu_tests;
-
-#[cfg(test)]
 mod align_tests;
-
-#[cfg(test)]
-mod title_bar_tests {
-    use super::*;
-
-    #[test]
-    fn mac_title_bar_centres_and_clears_the_traffic_lights() {
-        let (h, left, control) = title_geometry(true);
-        // AppKit centres the lights in its own band, so the bar is that band.
-        assert_eq!(h, MAC_TITLE_BAR);
-        // Content keeps the same gap after the lights as the lights keep from the top.
-        let lights_end = MAC_LIGHTS_LEFT + 2.0 * MAC_LIGHT_PITCH + MAC_LIGHT;
-        assert_eq!(left - lights_end, (h - MAC_LIGHT) / 2.0);
-        // The tallest controls keep at least 4 pt above and below.
-        assert!(control <= h - 8.0);
-        // Other platforms keep their system frame and the original bar.
-        assert_eq!(title_geometry(false), (TITLE_H, 10.0, 26.0));
-    }
-}
 
 #[cfg(test)]
 mod drawtable_tests;
@@ -438,11 +273,82 @@ mod inktoshape_tests;
 mod picture_styles_tests;
 
 #[cfg(test)]
+mod popup_tests;
+
+#[cfg(test)]
+mod height_tests {
+    use deckcraft_engine::Session;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use serde_json::json;
+
+    use super::{TabKey, tab_entries};
+
+    /// Every tab, contextual ones included, keeps the ribbon one height, so the canvas below never moves on a tab switch.
+    #[test]
+    fn every_tab_keeps_the_ribbon_one_height() {
+        for insert in [("shape.insert", json!({"preset": "rect", "rect": [100, 100, 200, 100]})), ("insert.table", json!({"rows": 3, "cols": 3}))] {
+            let mut session = Session::with_new();
+            session.execute(insert.0, &insert.1).unwrap();
+            let mut h = crate::test_harness::harness_with(
+                session,
+                crate::Services::default(),
+                egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)),
+                |_| {},
+            );
+            h.run_steps(3);
+            let ribbon = |h: &egui_kittest::Harness<'_, crate::SlideApp>| h.get_by_role_and_label(egui::accesskit::Role::Group, "Ribbon").rect();
+            let home = ribbon(&h);
+            let tabs: Vec<_> =
+                tab_entries(h.state()).into_iter().filter_map(|entry| if let TabKey::Tab(id) = entry.key { Some(id) } else { None }).collect();
+            assert!(tabs.len() > 10, "the standard tabs and the selection's contextual tabs");
+            for id in tabs {
+                h.state_mut().ui.tab = id.into();
+                h.run_steps(3);
+                let shown = ribbon(&h);
+                assert_eq!((shown.top(), shown.bottom()), (home.top(), home.bottom()), "{id} keeps Home's ribbon height");
+            }
+            // The master views' own tabs, whose placeholder groups stack the most check boxes.
+            for (view, tab) in [("view.slideMaster", "Slide Master"), ("view.handoutMaster", "Handout Master"), ("view.notesMaster", "Notes Master")]
+            {
+                h.state_mut().session.execute(view, &json!({})).unwrap();
+                h.state_mut().ui.tab = tab.into();
+                h.run_steps(3);
+                let selected = h.get_by_role_and_label(egui::accesskit::Role::Tab, tab).accesskit_node().is_selected();
+                assert_eq!(selected, Some(true), "{tab} is the shown tab, not a fallback to Home");
+                let shown = ribbon(&h);
+                assert_eq!((shown.top(), shown.bottom()), (home.top(), home.bottom()), "{tab} keeps Home's ribbon height");
+                h.state_mut().session.execute("view.closeMaster", &json!({})).unwrap();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod feature_name_tests {
+    use deckcraft_engine::Session;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    use serde_json::json;
+
     #[test]
     fn diagram_tab_keeps_its_saved_identity() {
-        assert_eq!(super::DIAGRAM_TAB_ID, "SmartArt Design");
-        assert_eq!(super::tab_label(super::DIAGRAM_TAB_ID), "Diagram Design");
-        assert_eq!(super::tab_label("Home"), "Home");
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        session.execute("insert.smartArt", &json!({"kind": "process", "items": ["Plan", "Build"]})).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut h = crate::test_harness::harness_with(
+            session,
+            crate::Services::default(),
+            egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)),
+            |p| p.control = Some(craft::automation::control::ControlChannel::new(rx)),
+        );
+        let saved = "SmartArt Design";
+        let (request, reply) = craft::automation::control::ControlRequest::new("ui.set", json!({"tab": saved}));
+        tx.send(request).unwrap();
+        h.run_steps(3);
+        let response = reply.try_recv().expect("the tab request was answered");
+        assert!(response["ok"].as_bool().unwrap_or(false), "{response}");
+        let tab = h.get_by_role_and_label(egui::accesskit::Role::Tab, "Diagram Design");
+        assert!(tab.accesskit_node().is_selected().unwrap_or(false), "the saved key must select the renamed tab");
+        assert_eq!(h.state().ui.tab, saved, "display words must not replace the saved key");
     }
 }

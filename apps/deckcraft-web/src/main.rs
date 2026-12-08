@@ -6,15 +6,9 @@
 //!
 //! Differences from the desktop app:
 //! - no TCP control channel (browsers can't listen on sockets);
-//! - File → Open and Insert → Pictures/Audio/Video use the browser file picker; bytes arrive
-//!   asynchronously through `Services::inbox`, applied to the document, slide and operation
-//!   that started the pick (a dismissed picker or a closed document drops the file);
-//! - Save and Export trigger a browser download (or go to the framing page with `?host=parent`);
-//! - dropped files are read asynchronously by `web::WebShell` and delivered through the inbox;
-//! - preferences (including which subject packs are on) are kept in the browser's local storage;
-//!   decks are never stored by the app: they live in files the teacher opens and saves.
-//! - a private build can carry what the Mac app has: the curriculum, own questions, Teacher Mode
-//!   tools and lesson templates, with the exam question library beside the site (`school`).
+//! - pickers, saves and drops use the framework's browser services, which read files asynchronously;
+//! - Save and Export reach the framing page through `Files` when hosted, or use browser saves;
+//! - preferences are not persisted.
 //!
 //! URL query flags: `?webgl` forces the WebGL2 backend instead of WebGPU; `?sample` starts with the
 //! demo deck instead of an empty presentation; `?show` starts the slide show; `?smoke` walks through
