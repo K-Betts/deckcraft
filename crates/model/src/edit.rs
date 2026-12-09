@@ -67,6 +67,26 @@ fn math_around(p: &Paragraph, at: usize) -> Option<(usize, usize)> {
     None
 }
 
+/// The equation a click at `at` lands on: the one starting at or around it, else one ending
+/// there with nothing but a space or the end of the line after it.
+fn math_at(p: &Paragraph, at: usize) -> Option<(usize, usize)> {
+    let mut pos = 0;
+    let mut before = None;
+    for r in &p.runs {
+        let end = pos + r.char_len();
+        if matches!(r.kind, RunKind::Math { .. }) {
+            if pos <= at && at < end {
+                return Some((pos, end));
+            }
+            if end == at {
+                before = Some((pos, end));
+            }
+        }
+        pos = end;
+    }
+    before.filter(|_| p.text().chars().nth(at).is_none_or(char::is_whitespace))
+}
+
 /// `pos` moved off the inside of an equation, to its end (`forward`) or its start.
 fn outside_math(body: &TextBody, pos: Pos, forward: bool) -> Pos {
     match body.paragraphs.get(pos.0).and_then(|p| math_around(p, pos.1)) {
@@ -362,8 +382,12 @@ fn para_text(body: &TextBody, pi: usize) -> String {
 
 /// The word a double-click selects around `pos` (see [`words::word_at`]): the word without its
 /// trailing spaces, as PowerPoint selects it.
+/// A double-click on an equation selects the whole equation.
 pub fn word_at(body: &TextBody, pos: Pos) -> (Pos, Pos) {
     let (pi, ch) = clamp(body, pos);
+    if let Some((s, e)) = body.paragraphs.get(pi).and_then(|p| math_at(p, ch)) {
+        return ((pi, s), (pi, e));
+    }
     let (s, e) = words::word_at(&para_text(body, pi), ch);
     ((pi, s), (pi, e))
 }

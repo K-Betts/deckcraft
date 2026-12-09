@@ -27,6 +27,7 @@ use autocorrect::autocorrect_options;
 pub use autocorrect::{AUTOCORRECT, AutoList, correct_word};
 pub use automath::AutoMath;
 use automath::to_equation;
+pub(crate) use automath::{insert_equation_at_caret, replace_selected_equation, selected_equation_omml};
 pub(crate) use caret::{apply_leading_tabs, delete_dir};
 use caret::{delete, delete_surrounding, get, insert, move_caret, select, select_all, select_para, select_word, set};
 pub(crate) use editing::{insert_field, insert_text, paste_body};

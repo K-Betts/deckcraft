@@ -249,9 +249,14 @@ impl CanvasTool for EngineTool<'_> {
         match pointer.clicks {
             2 => {
                 self.pointer(pointer, cx, PointerKind::DoubleClick);
-                // An equation opens in the Equation dialog, not in the text editor.
-                if self.app.session.execute("equation.source", &json!({})).is_ok_and(|v| !v.is_null()) {
-                    self.run("text.exit", json!({}));
+                // An equation opens in the Equation dialog, not in the text editor. One the
+                // double-click selected in the text stays selected, so Update changes just it.
+                if let Ok(v) = self.app.session.execute("equation.source", &json!({}))
+                    && !v.is_null()
+                {
+                    if v.get("inline").is_none() {
+                        self.run("text.exit", json!({}));
+                    }
                     self.app.open_dialog("equation", Value::Null);
                 }
             }
