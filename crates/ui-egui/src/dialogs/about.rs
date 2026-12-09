@@ -23,7 +23,7 @@ fn about_info(community: bool) -> AboutInfo {
         return info;
     }
     info.community(AboutLink::new(tl!("Join our community on Discord"), links::DISCORD))
-        .links([AboutLink::new("getartcraft.com/apps/deckcraft", links::APP_PAGE), AboutLink::new("Source on GitHub", links::GITHUB)])
+        .links([AboutLink::new("getartcraft.com/apps/deckcraft", links::APP_PAGE), AboutLink::new(tl!("Source on GitHub"), links::GITHUB)])
 }
 
 /// "Version X.Y.Z", with the build of [`build_version`].
