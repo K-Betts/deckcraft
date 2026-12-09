@@ -977,7 +977,15 @@ fn from_node(n: &Node, depth: usize) -> Expr {
         _ => {
             let mut out = vec![];
             group(&n.kids, &mut out);
-            let out: Vec<Expr> = out.into_iter().filter(|e| !matches!(e, Expr::Row(r) if r.is_empty())).collect();
+            // Runs come back as rows of their own; joined into one row so that the operators
+            // between them are spaced as they are in a freshly typed equation.
+            let out: Vec<Expr> = out
+                .into_iter()
+                .flat_map(|e| match e {
+                    Expr::Row(items) => items,
+                    other => vec![other],
+                })
+                .collect();
             // Lines of a display group stay on their own lines as best a one-line field can.
             one(out)
         }

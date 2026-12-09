@@ -47,17 +47,17 @@ fn equations_of_a_display_group_are_on_separate_lines() {
 #[test]
 fn relations_and_binary_operators_are_spaced() {
     let omml = format!("<m:oMath {NS}><m:r><m:t>x=0.5</m:t></m:r></m:oMath>");
-    assert_eq!(imported_text(omml), "x = 0.5");
+    assert_eq!(imported_text(omml), "𝑥 = 0.5");
 }
 
 #[test]
 fn a_leading_minus_stays_attached() {
     let omml = format!("<m:oMath {NS}><m:r><m:t>x=−3</m:t></m:r></m:oMath>");
-    assert_eq!(imported_text(omml), "x = −3");
+    assert_eq!(imported_text(omml), "𝑥 = −3");
 }
 
 #[test]
 fn a_single_equation_has_no_line_break() {
     let omml = format!("<m:oMathPara {NS}>{}</m:oMathPara>", omath(&["y=2"]));
-    assert_eq!(imported_text(omml), "y = 2");
+    assert_eq!(imported_text(omml), "𝑦 = 2");
 }

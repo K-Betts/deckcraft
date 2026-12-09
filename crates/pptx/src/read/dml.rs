@@ -676,11 +676,28 @@ fn push_text_runs(para: &mut Paragraph, props: RunProps, text: &str) {
     }
 }
 
+fn stand_in_text(e: &El, omml: &str) -> String {
+    let lines: usize =
+        e.elements().map(|c| if c.is("oMathPara") { c.elements().filter(|m| m.is("oMath")).count() } else { usize::from(c.is("oMath")) }).sum();
+    if lines <= 1
+        && let Some(expr) = deckcraft_text::equation::from_omml(omml)
+    {
+        let plain = deckcraft_text::equation::to_plain(&expr);
+        if !plain.trim().is_empty() {
+            return plain;
+        }
+    }
+    math_plain_text(e)
+}
+
 /// Appends an Office Math (a14:m) run: its plain text and its OMML.
 fn push_math_run(para: &mut Paragraph, imp: &mut Imp, part: &Part, e: &El) {
     if para.runs.len() < MAX_PARAGRAPH_RUNS {
-        let text = math_plain_text(e);
         let omml = e.elements().map(|c| part.keep_inner(c)).collect::<String>();
+        // The stand-in is what the editor would write for this equation (brackets, roots, powers
+        // and fractions kept). A display group of several lines, or anything the editor cannot
+        // read, keeps the flat text of its `m:t` strings.
+        let text = stand_in_text(e, &omml);
         // The plain text stands in for the equation where OMML is not understood (and in our own
         // drawing), so it keeps the size, font and colour the equation was set in.
         let props = math_text_props(imp, part, e);

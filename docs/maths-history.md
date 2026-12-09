@@ -4,6 +4,7 @@ One row per landed task, newest rows at the bottom. Do not read this file whole;
 
 | Date | What | Where |
 | --- | --- | --- |
+| 2026-12-09 | Equation stand-in text (what Google Slides shows) no longer flattens when a deck is opened and saved again: brackets, roots, powers and fractions are kept, matching a freshly inserted equation. Regression tests in `crates/pptx/tests/math_fallback.rs`. Stand-ins of equations read from other decks now use the editor's math-italic letters. Not checked in PowerPoint or Slides themselves. |
 | 2026-11-27 | Audit: 28 unused screenshots removed, a hard-coded test path fixed, next direction proposed above. `cargo xtask ci` passed on a clean build together with PR #97 (2,798 tests). Not checked: the app window, PowerPoint, the Pi. | `chore/audit-cleanup` |
 | 2026-10-16 | Equations keep size, font, colour and alignment in the text fallback; equations in table cells survive saving; a14 declared on the wrapper. Real 54-slide deck: all 275 equations, positions, text, pictures and animations unchanged after a save. The owner: "much better" in PowerPoint. | PR #1 |
 | 2026-10-16 | Equation letters (x, y) draw in STIX Two Math, an open maths font, when Cambria Math isn't installed. | PR #3 |
