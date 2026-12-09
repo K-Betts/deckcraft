@@ -138,3 +138,12 @@ tried with real finger writing. To decide after trying it:
   corpus; it compares imported models, not rendered pixels.
 - STIX Two Math isn't bundled yet: macOS has it installed, other systems may not. Bundling it means
   adding it to a fork of `storytold/craft-fonts` (fonts never live in this repo, AGENTS.md §1.3).
+- **Tests in a worktree need craft-fonts (environment, not code).** `.cargo/config.toml` points
+  `CRAFT_FONTS_DIR` at `../craft-fonts` relative to the checkout. GitHub CI checks craft-fonts out
+  there; a worktree under `.claude/worktrees/` does not have it, so the build only warns and about
+  37 ui-egui tests panic on symbols the bundled fonts carry (`No glyph for "✕"`, `"⌘"`). Fixed on
+  this Mac with a link `.claude/worktrees/craft-fonts -> ../../../craft-fonts` (2026-12-09);
+  see CLAUDE.md. After adding the link, `cargo clean -p deckcraft-fonts` (cargo keeps the old build).
+- `tests::ctrl_word_keys_edit_text` (upstream test) fails on a Mac only: the test presses
+  `Modifiers::COMMAND`, which egui reads as Cmd on a Mac, so with PC keys the caret goes to the
+  line start instead of moving by word. It passes on GitHub's Linux CI. Not fixed.

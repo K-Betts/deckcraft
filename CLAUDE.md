@@ -40,7 +40,11 @@ maths teachers. Read in this order:
 - Look at what you changed: `deckcraft-cli render FILE --slide N --scale 1 out/sN.png`, or
   `deckcraft --sample --control 7990` + `ui.screenshot` for UI work.
 - Fonts come from a `craft-fonts` checkout next to this repo (`.cargo/config.toml`); renders made
-  without it use system fonts and can look different.
+  without it use system fonts and can look different. The path is relative to the checkout, so a
+  worktree in `.claude/worktrees/<name>` looks for `.claude/worktrees/craft-fonts`: on the owner's
+  Mac that is a link to `../../../craft-fonts`. Without it the build only warns ("building without
+  craft-fonts") and about 37 ui-egui tests panic with `No glyph for "✕"` / `"⌘"`. If you see that,
+  check the link (or set `CRAFT_FONTS_DIR` to an absolute path), then `cargo clean -p deckcraft-fonts`.
 - When a task lands, add its row to the status table in `docs/maths-history.md` (search it; never read it whole). The upstream progress docs
   (`ROADMAP.md`, `docs/gaps.md`, …) only need updating when you change what they describe.
 - `plan/` is gitignored upstream and won't exist on a fresh clone; `MATHS.md` replaces it here.
