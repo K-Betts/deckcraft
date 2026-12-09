@@ -19,7 +19,7 @@ fi
 found=$(grep -rlF "deckcraft-hub-bank/1" "$site" 2>/dev/null || true)
 if [ -n "$found" ]; then
     echo "error: these files carry imported revision hub questions (private builds only):" >&2
-    echo "$found" | sed 's/^/  /' >&2
+    while IFS= read -r f; do echo "  $f" >&2; done <<<"$found"
     bad=1
 fi
 [ "$bad" = 0 ] && echo "public site check: no private question banks in $site"
