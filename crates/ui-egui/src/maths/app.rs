@@ -143,8 +143,9 @@ pub struct MathsApp {
     pub(crate) update_started: bool,
     /// An update was installed and the teacher chose Restart: close the window on the next frame.
     pub(crate) pending_quit: bool,
-    /// Teacher Mode's writing, kept when the show ends so it is still there next time.
-    pub teacher_stash: Option<teacher_overlay::TeacherOverlay>,
+    /// Teacher Mode's settings and whiteboard, kept when the show ends, one per deck (by session
+    /// id). Slide ink is not here: it lives on the slides, so it can never reach another deck.
+    pub teacher_stash: std::collections::HashMap<u64, teacher_overlay::TeacherOverlay>,
     /// Insert › Question Library: the questions read from the teacher's folder and the last search.
     pub(crate) exam_lib: crate::dialogs::maths::exam_library::LibState,
     /// A text file the browser read for a maths dialog: `(purpose, its text or why not)`.
@@ -243,9 +244,21 @@ impl SlideApp {
             self.start_show(from, false);
         }
         if on {
-            // The writing from the last time is still on its slides.
-            let mut t = self.maths.teacher_stash.take().unwrap_or_default();
+            // This deck's settings and board from the last time, and the ink saved on its slides.
+            let open: Vec<u64> = self.session.documents().iter().map(|d| d.uid).collect();
+            self.maths.teacher_stash.retain(|uid, _| open.contains(uid));
+            let uid = self.session.active().map(|d| d.uid);
+            let mut t = uid.and_then(|u| self.maths.teacher_stash.remove(&u)).unwrap_or_default();
+            t.forget_slide_marks();
             t.timers.clear();
+            if let (Some(uid), Some(doc)) = (uid, self.session.active()) {
+                t.bind_deck(uid);
+                for (i, slide) in doc.doc.slides.iter().enumerate() {
+                    if let Some(text) = deckcraft_engine::cmd::teacher_ink::read_ink(slide) {
+                        t.load_stored(i, text);
+                    }
+                }
+            }
             // A browser tab has nowhere to put a presenter window: it would cover the board.
             let one_tab = cfg!(target_arch = "wasm32") && self.services.presenter.is_none();
             if let Some(show) = self.show.as_mut() {
@@ -306,8 +319,22 @@ impl SlideApp {
     /// Puts the Teacher Mode overlay of a show that is ending (or being turned off) aside.
     pub fn stash_teacher(&mut self) {
         if let Some(t) = self.show.as_mut().and_then(|s| s.teacher.take()) {
-            self.maths.teacher_stash = Some(t);
+            self.put_teacher_away(t);
         }
+    }
+
+    /// Teacher Mode is ending: write the ink onto its slides (only of the deck it was made for),
+    /// then keep its settings and board for that deck.
+    pub fn put_teacher_away(&mut self, mut t: teacher_overlay::TeacherOverlay) {
+        t.set_whiteboard(false);
+        let Some(deck) = t.deck() else { return };
+        if self.session.active().is_some_and(|d| d.uid == deck) {
+            for (index, ink) in t.ink_to_store() {
+                let _ = self.session.execute("slide.teacherInk", &serde_json::json!({"index": index, "ink": ink}));
+            }
+        }
+        t.forget_slide_marks();
+        self.maths.teacher_stash.insert(deck, t);
     }
 
     /// The format a Save dialog suggests: PowerPoint (`pptx`) for a new presentation, and the

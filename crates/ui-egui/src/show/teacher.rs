@@ -25,7 +25,8 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
     if !show.grid
         && let Some(mut t) = show.teacher.take()
     {
-        t.set_slide_height(slide.height());
+        t.start_on_slide(show.state.slide);
+        t.set_slide_rect(slide);
         t.tidy_ready = TidyReady::of(&app.maths.handwriting);
         let asked = t.ui(ui, full, now, &mut app.maths.tools, app.ui.maths.packs.contains(crate::maths::packs::MATHS));
         show.teacher = Some(t);
@@ -58,9 +59,8 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
 /// The show is ending: put the overlay aside. Next time the slides come first, with the board's
 /// drawing kept for later.
 pub(super) fn stash_on_exit(app: &mut SlideApp, show: &mut Show) {
-    if let Some(mut t) = show.teacher.take() {
-        t.set_whiteboard(false);
-        app.maths.teacher_stash = Some(t);
+    if let Some(t) = show.teacher.take() {
+        app.put_teacher_away(t);
     }
 }
 

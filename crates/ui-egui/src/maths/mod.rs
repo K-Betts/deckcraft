@@ -51,6 +51,8 @@ mod get_ready_tests;
 #[cfg(test)]
 mod handwriting_tests;
 #[cfg(test)]
+mod ink_persist_tests;
+#[cfg(test)]
 mod ink_tests;
 #[cfg(test)]
 mod packs_tests;

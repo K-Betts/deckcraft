@@ -4,6 +4,7 @@
 
 use egui::{Align2, Color32, CornerRadius, Id, LayerId, Margin, Order, Painter, Pos2, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 
+mod ink_store;
 mod tidy;
 pub use tidy::{TextMark, TidyReady};
 
@@ -311,7 +312,7 @@ struct Dwell {
 }
 
 /// What was drawn on a slide that is not showing.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Parked {
     strokes: Vec<Stroke>,
     shapes: Vec<DrawnShape>,
@@ -341,6 +342,14 @@ pub struct TeacherOverlay {
     /// The slide the live marks belong to, and the marks of the slides left behind.
     slide: Option<usize>,
     parked: std::collections::HashMap<usize, Parked>,
+    /// The deck this overlay belongs to (its session id): ink is only written to that deck.
+    deck: Option<u64>,
+    /// Where the slide is on screen; stored ink is placed and sized by it.
+    slide_rect: Option<Rect>,
+    /// Ink read from the deck's slides, waiting for the slide's place on screen.
+    pending: std::collections::HashMap<usize, ink_store::Stored>,
+    /// The ink each slide had when it was read, to tell which slides were changed.
+    loaded: std::collections::HashMap<usize, Parked>,
     next_id: u64,
     seq: u64,
     /// Where the middle of the hand was last frame while wiping, so a fast rub leaves no gaps.
@@ -423,6 +432,10 @@ impl Default for TeacherOverlay {
             keep_on_advance: false,
             slide: None,
             parked: Default::default(),
+            deck: None,
+            slide_rect: None,
+            pending: Default::default(),
+            loaded: Default::default(),
             next_id: 0,
             seq: 0,
             palm_last: None,

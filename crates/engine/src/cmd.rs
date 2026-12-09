@@ -31,6 +31,7 @@ pub mod shape;
 pub mod slide;
 pub mod smartart;
 pub mod table;
+pub mod teacher_ink;
 pub mod text;
 pub mod three_d;
 pub mod transition;
@@ -171,6 +172,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(edit::specs());
         v.extend(slide::specs());
         v.extend(get_ready::specs());
+        v.extend(teacher_ink::specs());
         v.extend(practice::specs());
         v.extend(exam::specs());
         v.extend(exam_library::specs());
