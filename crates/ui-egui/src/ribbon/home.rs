@@ -221,9 +221,23 @@ fn font(app: &mut SlideApp, ui: &mut Ui, state: &Value) {
             });
             text_color(app, ui, TextColor::Highlight);
             text_color(app, ui, TextColor::Font);
-            Button::command("format.fontDialog").label(Word::plain(tl!("Font…"))).show(ui);
+            dialog_button(ui, "format.fontDialog", tl!("Font…"));
         });
     });
+}
+
+/// A button that opens a formatting dialog, drawn as an outlined pill so it reads as a door to more settings, not as
+/// one more format toggle: outside the ribbon's flat look (`ControlPlace::Standard`).
+fn dialog_button(ui: &mut Ui, command: &'static str, label: &'static str) {
+    craft::ui::runtime::env::with_env(
+        ui,
+        |overrides| {
+            overrides.values.set(craft::ui::buttons::ControlPlace::Standard);
+            // The small size keeps the pill as tight as the ribbon's flat buttons, so it costs no group its labels.
+            overrides.size = Some(craft::theme::ControlSize::Sm);
+        },
+        |ui| Button::command(command).label(Word::plain(label)).show(ui),
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -378,7 +392,7 @@ fn paragraph(app: &mut SlideApp, ui: &mut Ui) {
                 let pick = LayoutPick { cmd: "smartArt.fromText", extra: json!({}), current: "", style: "", colors: "", nodes: None };
                 smartart_gallery(app, ui, cx, pick);
             });
-            Button::command("format.paragraphDialog").label(Word::plain(tl!("Paragraph…"))).show(ui);
+            dialog_button(ui, "format.paragraphDialog", tl!("Paragraph…"));
         });
     });
 }
