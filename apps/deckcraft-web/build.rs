@@ -9,6 +9,10 @@
 //! - `DECKCRAFT_WEB_CURRICULUM`: a curriculum file, used in place of the one in `ui.json`.
 //! - `DECKCRAFT_WEB_EXAM=1`: the site has the exam question library beside it (`exam/`, put there
 //!   by `packaging/web/deploy-private.sh`); the app reads it from there.
+//! - The questions imported from the Y11 revision hub (`hub/questions.json` in the
+//!   `DECKCRAFT_WEB_SCHOOL` folder, written by `tools/hub-import/hub_import.py`) are built in
+//!   with the rest, unless `DECKCRAFT_WEB_HUB=0`. They are never in a build without
+//!   `DECKCRAFT_WEB_SCHOOL` (the public one); `packaging/web/package.sh` checks that.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -36,6 +40,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", tools.display());
         if let Some(v) = std::fs::read_to_string(&tools).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
             school.insert("mathsTools".into(), v);
+        }
+        if env("DECKCRAFT_WEB_HUB").is_none_or(|v| v != "0") {
+            read_hub(&dir.join("hub"), &mut school);
         }
         let folder = dir.join("Templates");
         println!("cargo:rerun-if-changed={}", folder.display());
@@ -84,6 +91,20 @@ fn read_ui(path: &Path, school: &mut serde_json::Map<String, serde_json::Value>)
         if let Some(v) = ui.get(key).filter(|v| !v.is_null()) {
             school.insert(key.into(), v.clone());
         }
+    }
+}
+
+/// The imported revision hub questions in `folder`, when there are some: the bank's and the
+/// manifest's text, as the app's `bank.hubLoad` takes them.
+fn read_hub(folder: &Path, school: &mut serde_json::Map<String, serde_json::Value>) {
+    let (bank, manifest) = (folder.join("questions.json"), folder.join("manifest.json"));
+    println!("cargo:rerun-if-changed={}", bank.display());
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    let Ok(text) = std::fs::read_to_string(&bank) else { return };
+    println!("cargo:warning=building in the revision hub questions from {}: this build is for a private site only", folder.display());
+    school.insert("hubBank".into(), text.into());
+    if let Ok(m) = std::fs::read_to_string(&manifest) {
+        school.insert("hubManifest".into(), m.into());
     }
 }
 

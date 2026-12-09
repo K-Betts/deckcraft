@@ -34,7 +34,7 @@ pub const GET_READY_TAG: &str = "deckcraft.getReady";
 /// also go in the speaker notes. Cards save as ordinary shapes, so the deck opens in PowerPoint.
 fn get_ready(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::questions::{self, Filter};
-    let bank = bank_from(p, "slide.getReady")?;
+    let bank = bank_from(s, p, "slide.getReady")?;
     let seed = p.get("seed").and_then(Value::as_u64).unwrap_or(0);
     // Templates become questions with this seed's numbers: a new seed is a reroll with new numbers.
     let bank = bank.instantiate(seed);
@@ -306,7 +306,7 @@ fn taught_questions(bank: &questions::Bank, t: &Value, seed: u64) -> Result<(Vec
 }
 
 /// The question bank a command asks for: `bankJson` (text), `bank` (a file), else the built-in one.
-pub(super) fn bank_from(p: &Value, cmd: &str) -> Result<questions::Bank> {
+pub(super) fn bank_from(s: &Session, p: &Value, cmd: &str) -> Result<questions::Bank> {
     match (str_param(p, "bankJson"), str_param(p, "bank")) {
         (Some(json), _) => questions::parse(json),
         (None, Some(path)) => {
@@ -314,7 +314,7 @@ pub(super) fn bank_from(p: &Value, cmd: &str) -> Result<questions::Bank> {
             let text = String::from_utf8(bytes).map_err(|_| bad(cmd, "the question bank is not text"))?;
             questions::parse(&text)
         }
-        (None, None) => questions::starter(),
+        (None, None) => s.question_bank(),
     }
     .map_err(|e| bad(cmd, e))
 }

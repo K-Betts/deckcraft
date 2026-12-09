@@ -75,7 +75,7 @@ pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect,
     let Some(ask) = asked else { return };
     let mut p = params(ask, index, fresh_seed());
     if !app.ui.maths.my_questions.is_empty() || !app.ui.maths.my_templates.is_empty() || !app.ui.maths.removed_questions.is_empty() {
-        let bank = deckcraft_engine::questions::starter().map(|starter| {
+        let bank = app.session.question_bank().map(|starter| {
             deckcraft_engine::questions::Bank::merged(
                 starter,
                 &app.ui.maths.removed_questions,

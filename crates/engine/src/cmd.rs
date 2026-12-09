@@ -14,6 +14,7 @@ pub mod file;
 pub mod find;
 pub mod format;
 pub mod get_ready;
+pub mod hub_bank;
 pub mod ideas;
 pub mod insert;
 pub mod inspect;
@@ -174,6 +175,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(practice::specs());
         v.extend(exam::specs());
         v.extend(exam_library::specs());
+        v.extend(hub_bank::specs());
         v.extend(reuse::specs());
         v.extend(insert::specs());
         v.extend(smartart::specs());

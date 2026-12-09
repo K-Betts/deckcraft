@@ -18,6 +18,7 @@ pub mod file_access;
 pub mod fonts;
 pub mod gif_export;
 pub mod guard;
+pub mod hub_bank;
 pub mod icons;
 pub mod inkshape;
 pub mod io;
@@ -558,6 +559,9 @@ pub struct Session {
     composition_settles: u64,
     active_generation: u64,
     text_edit_session: Option<TextEditSession>,
+    /// Questions imported from the Y11 revision hub, used in place of the built-in bank while set
+    /// (`bank.hubLoad`, `bank.useBuiltIn`; see [`hub_bank`]).
+    pub hub_bank: Option<std::sync::Arc<hub_bank::HubBank>>,
 }
 
 impl Default for Session {
@@ -594,6 +598,16 @@ impl Session {
             composition_settles: 0,
             active_generation: 0,
             text_edit_session: None,
+            hub_bank: None,
+        }
+    }
+
+    /// The question bank the maths commands use when they are not given one: the imported hub
+    /// bank when one is loaded, else the built-in bank.
+    pub fn question_bank(&self) -> std::result::Result<questions::Bank, String> {
+        match &self.hub_bank {
+            Some(hub) => Ok(hub.bank.clone()),
+            None => questions::starter(),
         }
     }
     /// Hand over a presentation read on another thread ([`cmd::file::read_presentation_file`]);
