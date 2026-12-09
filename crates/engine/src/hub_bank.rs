@@ -181,6 +181,62 @@ pub fn load_dir(dir: &str) -> Result<HubBank, String> {
     Ok(hub)
 }
 
+/// The importer, carried in the app so a teacher needs no copy of the repository.
+#[cfg(not(target_arch = "wasm32"))]
+const IMPORTER: &str = include_str!("../../../tools/hub-import/hub_import.py");
+
+/// Where Python 3 is: the system's first, as an app started from the Dock has a short `PATH`.
+#[cfg(not(target_arch = "wasm32"))]
+fn python() -> &'static str {
+    ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).is_file())
+        .unwrap_or("python3")
+}
+
+/// Run the importer into `dir`, reading the revision site and the hub from their folders (the
+/// importer's defaults when `None`). Returns its report (counts only). Slow: it reads the whole
+/// bank and links thousands of pictures, so a window runs it on a thread of its own; it needs no
+/// session. Every failure, a missing Python included, comes back as a sentence, never a panic.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_importer(dir: &str, revision_site: Option<&str>, hub: Option<&str>) -> Result<String, String> {
+    run_importer_with(python(), dir, revision_site, hub)
+}
+
+/// [`run_importer`] with the Python to use.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_importer_with(python: &str, dir: &str, revision_site: Option<&str>, hub: Option<&str>) -> Result<String, String> {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let mut cmd = Command::new(python);
+    // -I: ignore the environment and the current folder, so nothing but the importer runs.
+    cmd.args(["-I", "-", "--out", dir]);
+    if let Some(v) = revision_site {
+        cmd.args(["--revision-site", v]);
+    }
+    if let Some(v) = hub {
+        cmd.args(["--hub", v]);
+    }
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Python 3 is needed to import the questions and could not be started ({e})"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A failed write shows as the importer failing, below.
+        let _ = stdin.write_all(IMPORTER.as_bytes());
+    }
+    let out = child.wait_with_output().map_err(|e| format!("the importer stopped: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("the importer failed").trim();
+        let last: String = last.chars().take(300).collect();
+        return Err(format!("the import did not finish, so the questions in use are unchanged: {last}"));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -228,6 +284,13 @@ mod tests {
         assert_eq!(count("Y11"), 1, "the hub replaces the built-in Y11 questions");
         assert_eq!(count("Y7"), built_in_y7, "Y7 keeps the built-in questions");
         assert!(years.contains(&"Y7".to_string()) && !years.contains(&"Y11".to_string()));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_missing_python_is_a_sentence_not_a_crash() {
+        let e = run_importer_with("/no/such/python3", "/no/such/dir", None, None).unwrap_err();
+        assert!(e.contains("Python 3"), "{e}");
     }
 
     #[test]

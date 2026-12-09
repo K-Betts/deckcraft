@@ -82,45 +82,14 @@ fn use_built_in(s: &mut Session, _p: &Value) -> Result<Value> {
     Ok(status(s))
 }
 
-/// The importer, carried in the app so a teacher needs no copy of the repository.
-#[cfg(not(target_arch = "wasm32"))]
-const IMPORTER: &str = include_str!("../../../../tools/hub-import/hub_import.py");
-
 #[cfg(not(target_arch = "wasm32"))]
 fn hub_import(s: &mut Session, p: &Value) -> Result<Value> {
-    use std::io::Write as _;
     const CMD: &str = "bank.hubImport";
     let dir = str_param(p, "dir").filter(|d| !d.trim().is_empty()).ok_or_else(|| bad(CMD, "give `dir`, the folder to import into"))?;
-    let python = ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).is_file())
-        .unwrap_or("python3");
-    let mut cmd = std::process::Command::new(python);
-    // -I: ignore the environment and the current folder, so nothing but the importer runs.
-    cmd.args(["-I", "-", "--out", dir]);
-    for (key, flag) in [("revisionSite", "--revision-site"), ("hub", "--hub")] {
-        if let Some(v) = str_param(p, key) {
-            cmd.args([flag, v]);
-        }
-    }
-    let mut child = cmd
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| bad(CMD, format!("cannot run Python 3 to import the questions: {e}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(IMPORTER.as_bytes()).map_err(|e| bad(CMD, format!("cannot start the importer: {e}")))?;
-    }
-    let out = child.wait_with_output().map_err(|e| bad(CMD, format!("the importer stopped: {e}")))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("the importer failed").trim();
-        return Err(bad(CMD, format!("the import did not finish, so the questions in use are unchanged: {last}")));
-    }
+    let report = hub_bank::run_importer(dir, str_param(p, "revisionSite"), str_param(p, "hub")).map_err(|e| bad(CMD, e))?;
     let hub = hub_bank::load_dir(dir).map_err(|e| bad(CMD, e))?;
     let mut v = install(s, hub);
-    v["report"] = json!(String::from_utf8_lossy(&out.stdout).trim());
+    v["report"] = json!(report);
     Ok(v)
 }
 

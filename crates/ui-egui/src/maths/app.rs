@@ -156,6 +156,10 @@ pub struct MathsApp {
     /// The folder imported revision hub questions are kept in (set by the Mac app: its settings
     /// folder/`hub`); `None` where there is none to import into (the web app).
     pub hub_dir: Option<String>,
+    /// A re-import running on its own thread: its report or why it failed, when it finishes.
+    pub(crate) hub_import: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// How the last re-import ended, for Manage Questions: its counts, or why it failed.
+    pub hub_import_note: Option<Result<String, String>>,
 }
 
 /// Narrower than this (in points) is a phone held upright: panels give way to the slide.
@@ -232,7 +236,7 @@ impl SlideApp {
             "app.communityLinks" => self.ui.maths.show_community_links = self.flag(p, self.ui.maths.show_community_links),
             "show.teacherKeep" => self.ui.maths.keep_annotations_on_advance = self.flag(p, self.ui.maths.keep_annotations_on_advance),
             "handwriting.train" | "handwriting.export" | "handwriting.import" | "handwriting.delete" => return self.run_handwriting(id, p),
-            id if super::question_source::COMMANDS.contains(&id) => return self.run_question_source(id),
+            id if super::question_source::COMMANDS.contains(&id) => return self.run_question_source(id, p),
             _ => return Err(format!("unknown UI command `{id}`")),
         }
         Ok(Value::Null)
@@ -327,6 +331,10 @@ impl SlideApp {
 
     /// Start of `logic`: an update was installed and the teacher chose Restart.
     pub(crate) fn maths_quit_if_asked(&mut self, ctx: &egui::Context) {
+        // A re-import on its own thread: look again soon, so its result shows without waiting for input.
+        if self.hub_importing() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         if self.maths.pending_quit {
             self.maths.pending_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -337,6 +345,7 @@ impl SlideApp {
     pub(crate) fn poll_maths(&mut self) {
         self.poll_drive();
         self.poll_updates();
+        self.poll_hub_import();
         self.keep_handwriting();
     }
 

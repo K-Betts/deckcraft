@@ -165,27 +165,47 @@ pub(super) fn question_bank(app: &SlideApp) -> Result<deckcraft_engine::question
 /// a re-import (Mac app). True when one was chosen (the dialog then shows the new questions).
 fn source_row(app: &mut SlideApp, ui: &mut Ui) -> bool {
     let t = Tokens::get(ui.ctx());
+    let busy = app.hub_importing();
     let mut run = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new(app.question_source_line()).color(t.text_dim));
         if app.session.hub_bank.is_some() {
-            if app.can_import_hub() && ui.button("Use built-in questions").clicked() {
+            if app.can_import_hub() && ui.add_enabled(!busy, egui::Button::new("Use built-in questions")).clicked() {
                 run = Some("app.useBuiltInQuestions");
             }
-        } else if app.can_import_hub() && ui.button("Use revision hub questions").on_hover_text("Use the questions imported earlier").clicked() {
+        } else if app.can_import_hub()
+            && ui.add_enabled(!busy, egui::Button::new("Use revision hub questions")).on_hover_text("Use the questions imported earlier").clicked()
+        {
             run = Some("app.useHubQuestions");
         }
         if app.can_import_hub()
             && ui
-                .button("Re-import from the revision hub")
+                .add_enabled(!busy, egui::Button::new("Re-import from the revision hub"))
                 .on_hover_text("Read the Y11 revision hub's checked questions and exam questions again from their folders on this Mac")
                 .clicked()
         {
             run = Some("app.reimportQuestions");
         }
     });
+    if busy {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Importing the revision hub questions… You can keep working; this list updates when it is done.");
+        });
+    } else if let Some(note) = &app.maths.hub_import_note {
+        match note {
+            Ok(report) => {
+                let first = report.lines().find(|l| l.starts_with("practice templates")).unwrap_or("Re-import finished.");
+                ui.label(egui::RichText::new(format!("Re-import finished: {first}")).color(t.text_dim));
+            }
+            Err(e) => {
+                ui.colored_label(ui.visuals().error_fg_color, format!("Re-import failed: {e}"));
+            }
+        }
+    }
     let Some(id) = run else { return false };
     if let Err(e) = app.run(id, serde_json::json!({})) {
+        app.maths.hub_import_note = Some(Err(e.clone()));
         app.set_status(e);
     }
     true
