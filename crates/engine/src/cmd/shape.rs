@@ -24,7 +24,10 @@ pub use appearance::quick_style_for;
 use appearance::{adjust, change, effects, fill, line, picture_props, quick_style, smooth_corners};
 pub use freeform::freeform_path;
 use freeform::{connect, freeform, ink_to_shape, sites};
-use picture::{crop, media_options, picture_adjust, picture_change, picture_reset};
+use picture::{
+    can_crop, crop, crop_aspect, crop_edges, crop_fit, crop_mode, crop_pan, crop_reset, crop_scale, media_options, picture_adjust, picture_change,
+    picture_reset,
+};
 use size::{clamp_pos, clamp_side, flip, rotate, size_position};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -163,6 +166,69 @@ pub fn specs() -> Vec<CommandSpec> {
             "{left?: fraction 0..1, top?: fraction 0..1, right?: fraction 0..1, bottom?: fraction 0..1, ids?}",
             has_selection,
             crop
+        ),
+        cmd!(
+            noundo "picture.cropMode",
+            "Crop",
+            ["Picture Format", "Size"],
+            None,
+            "{on?: bool (default: toggle)} (crop mode on the selected picture: black crop handles on its frame, the cropped-away part dimmed; drag a handle to crop, drag inside to move the picture, drag its round corners to scale it. Enter, Escape, a click elsewhere or Crop again end it; everything done in it is one undo step)",
+            can_crop,
+            crop_mode
+        ),
+        cmd!(
+            "picture.cropEdges",
+            "Crop Edges",
+            ["Picture Format", "Size"],
+            None,
+            "{left?, top?, right?, bottom?: points cut from that edge of the frame (negative adds space past the picture), ids?} (the picture stays where it is)",
+            has_selection,
+            crop_edges
+        ),
+        cmd!(
+            "picture.cropPan",
+            "Move Picture in Crop",
+            ["Picture Format", "Size"],
+            None,
+            "{dx?, dy?: points, ids?} (moves the picture under its crop frame)",
+            has_selection,
+            crop_pan
+        ),
+        cmd!(
+            "picture.cropScale",
+            "Scale Picture in Crop",
+            ["Picture Format", "Size"],
+            None,
+            "{by: factor, ids?} (scales the picture under its crop frame, about the frame's centre)",
+            has_selection,
+            crop_scale
+        ),
+        cmd!(
+            "picture.cropAspect",
+            "Crop to Aspect Ratio",
+            ["Picture Format", "Size", "Crop"],
+            None,
+            "{ratio: width ÷ height (1 square, 1.3333 for 4:3, 1.7778 for 16:9), ids?} (the largest frame of that shape inside the picture, centred)",
+            has_selection,
+            crop_aspect
+        ),
+        cmd!(
+            "picture.cropFit",
+            "Fill or Fit",
+            ["Picture Format", "Size", "Crop"],
+            None,
+            "{mode: fill|fit, ids?} (fill: the picture covers the frame, cropping what overflows; fit: the whole picture fits inside the frame)",
+            has_selection,
+            crop_fit
+        ),
+        cmd!(
+            "picture.cropReset",
+            "Reset Crop",
+            ["Picture Format", "Size", "Crop"],
+            None,
+            "{ids?} (takes the crop off: the frame grows or shrinks to the whole picture, which stays where it is)",
+            has_selection,
+            crop_reset
         ),
         cmd!(
             "picture.adjust",

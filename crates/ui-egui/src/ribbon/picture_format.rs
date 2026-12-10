@@ -202,29 +202,39 @@ pub(crate) fn picture_format(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     });
     arrange_group(app, row);
     row.group(RibbonGroup::new("picture.crop", tl!("Crop"), Icon::Crop.id().into()), |ui| {
-        let opener = Button::new(tl!("Crop"))
-            .icon(Icon::Crop.id())
-            .arrangement(Arrangement::Stacked)
-            .trailing_icon(DisclosureGlyph::menu_button())
-            .popup(PopupKind::Menu)
-            .show(ui);
-        Menu::new(tl!("Crop")).opened_by(&opener.response, Trigger::Click).show(ui, |ui, cx| {
-            MenuItem::heading(tl!("Crop to Shape")).show(ui);
-            if let Some(preset) = shapes_gallery(ui, cx) {
-                let _ = app.run("shape.change", json!({"preset": preset}));
-                cx.request_close();
-            }
-            Divider::horizontal().show(ui);
-            for (label, value) in [("Crop 10% each side", 0.1), ("Crop 20% each side", 0.2), ("Reset Crop", 0.0)] {
-                if MenuItem::command(CommandRef::with_params("picture.crop", json!({"left": value, "top": value, "right": value, "bottom": value})))
-                    .label(tl!(label))
-                    .show(ui)
-                    .ran
-                {
+        // The main part turns crop mode (black crop handles) on and off; the arrow opens the rest.
+        SplitButton::<()>::command(
+            "picture.cropMode",
+            SplitMenu::Body(Box::new(|ui, cx| {
+                MenuItem::heading(tl!("Crop to Shape")).show(ui);
+                if let Some(preset) = shapes_gallery(ui, cx) {
+                    let _ = app.run("shape.change", json!({"preset": preset}));
                     cx.request_close();
                 }
-            }
-        });
+                Divider::horizontal().show(ui);
+                MenuItem::heading(tl!("Aspect Ratio")).show(ui);
+                for (label, ratio) in [("Square 1:1", 1.0), ("Landscape 4:3", 4.0 / 3.0), ("Landscape 16:9", 16.0 / 9.0), ("Portrait 3:4", 0.75)] {
+                    if MenuItem::command(CommandRef::with_params("picture.cropAspect", json!({"ratio": ratio}))).label(tl!(label)).show(ui).ran {
+                        cx.request_close();
+                    }
+                }
+                Divider::horizontal().show(ui);
+                for (label, command) in [
+                    ("Fill", CommandRef::with_params("picture.cropFit", json!({"mode": "fill"}))),
+                    ("Fit", CommandRef::with_params("picture.cropFit", json!({"mode": "fit"}))),
+                    ("Reset Crop", CommandRef::new("picture.cropReset")),
+                ] {
+                    if MenuItem::command(command).label(tl!(label)).show(ui).ran {
+                        cx.request_close();
+                    }
+                }
+            })),
+        )
+        .label(tl!("Crop"))
+        .icon(Icon::Crop.id())
+        .arrangement(Arrangement::Stacked)
+        .arrow_label(crate::i18n::fmt(tl!("{name} options"), &[("name", tl!("Crop"))]))
+        .show(ui);
     });
     size_group(app, row);
 }

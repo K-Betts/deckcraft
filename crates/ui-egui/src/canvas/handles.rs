@@ -7,7 +7,7 @@ use craft::draw::ui::{AdjustHandles, BoxLook, RotateZone, TransformBox};
 use craft::ui::canvas::CanvasSpace;
 use craft::ui::contract::{Bind, Props as _, Show as _};
 use craft::ui::primitives::{Draw, HandleShape, PaintShape, StrokeWidth};
-use craft::ui::style::{Flags, State, StateSet, StyleCx};
+use craft::ui::style::{DataColor, Flags, State, StateSet, StyleCx};
 
 use crate::SlideApp;
 
@@ -53,6 +53,13 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut egui::Ui, space: &CanvasSpace) {
                     }
                 }
             });
+            continue;
+        }
+        // Crop mode: black crop handles on the frame, the whole picture's outline and round handles.
+        if app.session.tool.cropping(st) == Some(sh.id)
+            && let Some((frame, whole)) = deckcraft_engine::tools::crop_geometry(&st.doc, &st.selection, sh)
+        {
+            space.paint_overlay(ui, |draw, style| paint_crop(draw, style, space, &frame, whole));
             continue;
         }
         let Some((_, control)) = selection_box(st, sh) else { continue };
@@ -113,6 +120,54 @@ pub(super) fn selection_box(st: &deckcraft_engine::DocState, sh: &deckcraft_mode
         .rules(rules)
         .enabled(!sh.locked);
     Some((state, control))
+}
+
+/// Length and thickness (screen points) of PowerPoint-style crop handles.
+const CROP_BAR: f32 = 18.0;
+const CROP_THICK: f32 = 5.0;
+
+/// Crop mode's look: the whole picture outlined with round handles at its corners (they scale it),
+/// and thick black crop handles, outlined in white so they show on dark pictures, at the frame's
+/// corners (L-shaped) and edge middles.
+fn paint_crop(draw: &Draw<'_>, style: &StyleCx<'_>, space: &CanvasSpace, frame: &deckcraft_geom::Xfrm, whole: Rect) {
+    let a = frame.affine();
+    let to = |p: Point| space.view.to_screen(a * p);
+    let outline = draw.role(|c| c.overlay.line);
+    let pic =
+        [Point::new(whole.x0, whole.y0), Point::new(whole.x1, whole.y0), Point::new(whole.x1, whole.y1), Point::new(whole.x0, whole.y1)].map(to);
+    draw.stroke(&PaintShape::Polygon(pic.to_vec()), StrokeWidth::Hairline, outline);
+    let f = [Point::new(0.0, 0.0), Point::new(frame.w, 0.0), Point::new(frame.w, frame.h), Point::new(0.0, frame.h)].map(to);
+    draw.stroke(&PaintShape::Polygon(f.to_vec()), StrokeWidth::Hairline, DataColor::new(egui::Color32::from_gray(40)));
+    let (wide, tall) = ((f[1] - f[0]).length(), (f[3] - f[0]).length());
+    if !(wide > 1e-3 && tall > 1e-3 && wide.is_finite() && tall.is_finite()) {
+        return;
+    }
+    let (u, v) = ((f[1] - f[0]) / wide, (f[3] - f[0]) / tall);
+    let (lu, lv) = (CROP_BAR.min(wide / 3.0), CROP_BAR.min(tall / 3.0));
+    let t = CROP_THICK.min(wide / 4.0).min(tall / 4.0).max(2.0);
+    // A bar from `at`, `len` along `along`, `t` thick towards `inward`.
+    let bar =
+        |at: egui::Pos2, along: egui::Vec2, len: f32, inward: egui::Vec2| vec![at, at + along * len, at + along * len + inward * t, at + inward * t];
+    let mut bars = Vec::new();
+    for (corner, du, dv) in [(f[0], u, v), (f[1], -u, v), (f[2], -u, -v), (f[3], u, -v)] {
+        bars.push(bar(corner, du, lu, dv));
+        bars.push(bar(corner, dv, lv, du));
+    }
+    let mid = |p: egui::Pos2, q: egui::Pos2| p + (q - p) / 2.0;
+    bars.push(bar(mid(f[0], f[1]) - u * lu / 2.0, u, lu, v));
+    bars.push(bar(mid(f[3], f[2]) - u * lu / 2.0, u, lu, -v));
+    bars.push(bar(mid(f[0], f[3]) - v * lv / 2.0, v, lv, u));
+    bars.push(bar(mid(f[1], f[2]) - v * lv / 2.0, v, lv, -u));
+    // The white halo first, then the black bars over it (an L's two bars share one halo).
+    for b in &bars {
+        draw.stroke(&PaintShape::Polygon(b.clone()), StrokeWidth::Medium, DataColor::new(egui::Color32::WHITE));
+    }
+    for b in &bars {
+        draw.data_fill(&PaintShape::Polygon(b.clone()), DataColor::new(egui::Color32::BLACK));
+    }
+    for c in pic {
+        paint_handle(draw, style, HandleShape::Circle, c, false, false);
+    }
 }
 
 /// Paints engine-owned points with the selection box's handle look and state.

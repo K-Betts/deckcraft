@@ -22,6 +22,9 @@ impl Session {
             self.extend_ink(p);
             return Ok(Value::Null);
         }
+        if matches!(self.tool.drag, Some(Drag::Crop { .. })) {
+            return self.crop_drag(p, mods);
+        }
         let Some(drag) = self.tool.drag.clone() else { return Ok(Value::Null) };
         match drag {
             Drag::Move { ids, start, origs, moved, duplicate, enter_text } => {
@@ -192,7 +195,7 @@ impl Session {
                 self.tool.drag = Some(Drag::Freeform { mode, points, pressed });
             }
             // Handled above.
-            Drag::Ink { .. } => {}
+            Drag::Ink { .. } | Drag::Crop { .. } => {}
         }
         Ok(Value::Null)
     }

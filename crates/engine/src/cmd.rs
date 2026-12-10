@@ -163,6 +163,11 @@ macro_rules! cmd {
 }
 pub(crate) use cmd;
 
+/// Commands that change a crop: in crop mode they join its one undo step and keep it open.
+pub fn is_crop_command(id: &str) -> bool {
+    id.starts_with("picture.crop")
+}
+
 pub fn command_specs() -> &'static [CommandSpec] {
     static SPECS: std::sync::OnceLock<Vec<CommandSpec>> = std::sync::OnceLock::new();
     SPECS.get_or_init(|| {

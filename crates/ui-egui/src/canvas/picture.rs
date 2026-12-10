@@ -85,6 +85,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut egui::Ui, space: &CanvasSpace) {
     let doc = d.doc.clone();
     let (uid, index, target) = (d.uid, d.selection.slide, d.selection.target);
     let editing_text = d.selection.text.as_ref().filter(|t| !t.notes).map(|t| t.shape);
+    let crop_ghost = if anim.is_none() { app.session.tool.cropping(d) } else { None };
     let (page, slide, master, layout) = match target {
         Target::Slides => {
             let Some(slide) = doc.slides.get(index).cloned() else { return };
@@ -131,7 +132,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut egui::Ui, space: &CanvasSpace) {
     let revision_of = |region| {
         Revision::of(&(
             (uid, page, dimensions, source.slide.as_ref().map(|s| Arc::as_ptr(s) as usize), source.master.as_ref().map(|m| Arc::as_ptr(m) as usize)),
-            (size, scale.to_bits(), region, editing_text, crate::media::gif_key(&gifs), anim_key(anim), app.ui.grayscale),
+            (size, scale.to_bits(), region, editing_text, crate::media::gif_key(&gifs), anim_key(anim), app.ui.grayscale, crop_ghost),
         ))
     };
     let store = TextureStore::in_context(ui.ctx(), "slide-canvas", TextureStoreOptions::pages().filter(crate::textures::editor_texture_options()));
@@ -152,6 +153,7 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut egui::Ui, space: &CanvasSpace) {
                     size: Some(region.size()),
                     state,
                     editing_text,
+                    crop_ghost,
                     ..Default::default()
                 };
                 match layout {

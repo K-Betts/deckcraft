@@ -10,6 +10,9 @@ use super::text_draw::{
 };
 use super::*;
 
+/// How strongly crop mode shows the parts of a picture its crop cuts away.
+const CROP_GHOST_ALPHA: f64 = 0.4;
+
 pub struct Renderer {
     resources: Resources,
     /// Outlines morphing in the frame being drawn by `blend`.
@@ -791,9 +794,20 @@ impl Renderer {
                 }
                 ctx.set_transform(m);
                 let bounds = Rect::new(0.0, 0.0, w, h);
-                ctx.push_clip_layer(outline);
                 let t = f.opts.gif_times.iter().find(|g| g.0 == s.id).map(|g| g.1);
                 let pf = paint::tiled_picture_per_point(pf, pt_xy);
+                if f.opts.crop_ghost == Some(s.id) && pf.crop.iter().any(|v| *v != 0.0) {
+                    // Crop mode: the whole picture, faded, under the cropped one (PowerPoint's look).
+                    let whole = crate::crop_dest(bounds, pf.crop);
+                    let ghost = deckcraft_model::style::PictureFill {
+                        crop: [0.0; 4],
+                        alpha: Some(pf.alpha.unwrap_or(1.0).clamp(0.0, 1.0) * CROP_GHOST_ALPHA),
+                        ..paint::resolved(rctx, &pf, None).into_owned()
+                    };
+                    paint::picture(ctx, f.pres, &ghost, whole, m, t);
+                    ctx.set_transform(m);
+                }
+                ctx.push_clip_layer(outline);
                 paint::picture(ctx, f.pres, &paint::resolved(rctx, &pf, None), bounds, m, t);
                 ctx.pop_layer();
             }

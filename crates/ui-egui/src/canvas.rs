@@ -155,5 +155,8 @@ mod ruler_tests;
 mod guides_tests;
 
 #[cfg(test)]
+mod crop_tests;
+
+#[cfg(test)]
 #[path = "media_bar_tests.rs"]
 mod media_bar_tests;

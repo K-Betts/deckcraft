@@ -12,11 +12,14 @@ use crate::cmd::{self, xfrm_of};
 use crate::{HistoryEntry, Result, Session, TextSel};
 
 mod click;
+mod crop;
 mod drag;
 mod geometry;
 mod hit;
 mod pointer;
 
+pub use crop::{CropSession, crop_apply, crop_geometry};
+pub(crate) use crop::{aspect_frame, fit_picture, scale_about};
 pub(crate) use drag::MAX_GESTURE_POINTS;
 pub use hit::{line_xfrm, resize_box, table_rows, text_pos};
 
@@ -137,6 +140,20 @@ pub enum Hit {
         id: ShapeId,
         row: usize,
     },
+    /// Crop mode: crop handle 0..8 on the picture's frame (NW, N, NE, E, SE, S, SW, W).
+    CropEdge {
+        id: ShapeId,
+        handle: u8,
+    },
+    /// Crop mode: corner 0..4 (NW, NE, SE, SW) of the whole picture, which scales it.
+    CropScale {
+        id: ShapeId,
+        corner: u8,
+    },
+    /// Crop mode: the picture, frame or cropped-away part (dragging moves it under the frame).
+    CropPan {
+        id: ShapeId,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -222,6 +239,16 @@ enum Drag {
     Ink {
         points: Vec<(f64, f64, f32)>,
     },
+    /// Crop mode: `start` is the press in the frame's coordinates, `orig`, `full` and `crop` the
+    /// frame, whole picture and crop then.
+    Crop {
+        id: ShapeId,
+        part: crop::CropPart,
+        start: Point,
+        orig: Xfrm,
+        full: Rect,
+        crop: [f64; 4],
+    },
     /// Freeform drawing (`freeform` polygon, `curve`, `scribble`): placed points; `pressed` while
     /// the button is down (dragging adds scribbled points).
     Freeform {
@@ -288,6 +315,8 @@ pub struct ToolState {
     pub edit_segment_t: Option<f64>,
     /// The point type last chosen for a vertex (shape, path, index, type): handle drags follow it.
     pub vertex_kind: Option<(ShapeId, usize, usize, String)>,
+    /// Crop mode (Picture Format › Crop): the picture whose crop handles show.
+    pub crop: Option<CropSession>,
     /// Drawing guides are shown (View › Guides): shapes snap to them.
     pub guides_visible: bool,
     /// Pressure from the pointer event being handled, if the device reported one.
