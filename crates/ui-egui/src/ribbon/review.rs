@@ -1,13 +1,13 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, SlideApp, json};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, TooltipSpec};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands;
 
 /// Opens proofing, comparison and comment commands.
-pub(crate) fn review(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn review(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("review.proofing", "Proofing", Icon::Spelling.id().into()), |ui| {
         Button::command(CommandRef::with_params("app.dialog", json!({"id": "spelling"})))
             .icon(Icon::Spelling.id())

@@ -1,7 +1,7 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, SlideApp};
 use crate::state;
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu, ToggleButton};
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, BodyCx, Entry, Props as _, Show as _, ShowContainer as _, TooltipSpec};
@@ -18,7 +18,7 @@ pub(crate) struct ZoomPick {
 }
 
 /// Opens the presentation view and display groups.
-pub(crate) fn view(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn view(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("views", "Presentation Views", Icon::ViewNormal.id().into()), |ui| {
         for (icon, id) in [
             (Icon::ViewNormal, "view.normal"),

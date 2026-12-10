@@ -1,13 +1,13 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, SlideApp, json};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, TooltipSpec};
 use craft::ui::layout_components::Stack;
 
 /// Opens the slide show's start, setup, rehearsal and playback controls.
-pub(crate) fn slide_show(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn slide_show(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("slideShow.start", "Start", Icon::PlayFromStart.id().into()), |ui| {
         Button::command("show.start")
             .icon(Icon::PlayFromStart.id())
@@ -73,7 +73,7 @@ pub(crate) fn slide_show(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 }
 
 /// Opens rehearsal recording and its help link.
-pub(crate) fn record(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn record(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("record.start", "Start", Icon::Record.id().into()), |ui| {
         Button::new(tl!("Cameo"))
             .icon(Icon::Cameo.id())

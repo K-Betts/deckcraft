@@ -1484,7 +1484,7 @@ fn input_target_changes_retract_a_queued_click() {
         let mut h = crate::test_harness::harness_with(
             Session::with_new(),
             Services::default(),
-            egui_kittest::Harness::builder().with_size(egui::vec2(if case == "scroll" { 600.0 } else { 1440.0 }, 900.0)),
+            egui_kittest::Harness::builder().with_size(egui::vec2(if case == "scroll" { 480.0 } else { 1440.0 }, 900.0)),
             |_| {},
         );
         h.state_mut().run("shape.insert", json!({"preset": "rect", "rect": [100, 100, 200, 100]})).unwrap();
@@ -2008,7 +2008,7 @@ fn a_drag_on_the_macos_status_bar_moves_the_window() {
     h.run_steps(4);
     // The free stretch after the slide counter, before the language link and the controls.
     // Just right of the counter: the Teacher Mode button moves the language link left in this small window.
-    let from = egui::pos2(74.0, h.get_by_label("Window status bar").rect().center().y);
+    let from = egui::pos2(h.get_by_label("Slide 1 of 1").rect().right() + 3.0, h.get_by_label("Window status bar").rect().center().y);
     let to = from + egui::vec2(0.0, -60.0);
     let mut started = false;
     for event in [

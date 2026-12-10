@@ -1,5 +1,5 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, SlideApp, states};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::contract::{Props as _, Show as _, TooltipSpec};
 use deckcraft_engine::ToolKind;
@@ -26,7 +26,7 @@ pub(super) fn pens() -> [(Icon, &'static str, ToolKind); 5] {
 }
 
 /// Opens the drawing tools and ink conversion groups.
-pub(crate) fn draw(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn draw(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("tools", tl!("Tools"), Icon::LassoSelect.id().into()), |ui| {
         for (icon, label, kind) in tools() {
             ToggleButton::command(states::tool_ref(&kind, false)).label(tl!(label)).icon(icon.id()).arrangement(Arrangement::Stacked).show(ui);

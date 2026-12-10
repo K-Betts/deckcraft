@@ -39,7 +39,7 @@ fn styles_end(h: &Harness<'_, SlideApp>) -> f32 {
 fn a_resize_alone_settles_the_styles_row() {
     // No pointer event follows the resize, so only the app's own frames can bring the row to the new width. The maths
     // edition's ribbon folds groups that do not fit (`RibbonFit::Reduce`) instead of scrolling.
-    const NARROW: f32 = 1280.0;
+    const NARROW: f32 = 1000.0;
     const WIDE: f32 = 2600.0;
     // What a window opened at each width settles to: a resized one must end up the same.
     let fresh = |width: f32| {

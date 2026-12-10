@@ -1,7 +1,7 @@
 //! Home ribbon controls over the registered command surface.
 
+use super::fold::{RibbonGroup, RibbonRow};
 use craft::font_manager::picker::{FontPicker, FontPickerKind, HostFontGroup, NameClick};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, IconButton, PopupMark, SplitButton, SplitMenu, ToggleButton};
 use craft::ui::contract::{Bind, Entry, Gap, PopupKind, Props, Show, ShowContainer, TooltipSpec, Trigger};
 use craft::ui::controls::disclosure::DisclosureGlyph;
@@ -461,7 +461,7 @@ fn drawing(app: &mut SlideApp, ui: &mut Ui) {
 }
 
 /// Opens the Home tab's groups in document-editing order.
-pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn home(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     // Answers are taken outside group bodies because those bodies also run for measurement.
     for (key, target) in [(HIGHLIGHT_KEY, TextColor::Highlight), (FONT_COLOR_KEY, TextColor::Font)] {
         if let Some(pick) = take_color_answer(app, key) {

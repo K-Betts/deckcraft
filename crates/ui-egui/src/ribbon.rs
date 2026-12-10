@@ -19,6 +19,7 @@ mod chart;
 mod design;
 pub(crate) mod diagram_thumbs;
 mod draw;
+mod fold;
 pub(crate) mod fonts;
 mod galleries;
 mod home;
@@ -203,43 +204,31 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     let mut pick = None;
     let mut menu = |ui: &mut Ui, request: &RibbonMenuRequest, cx: &mut BodyCx<'_>| qat_menu(ui, request, cx, &qat_items, &mut pick);
     let slots = mac_look::reserve(ui);
-    // The Mac-style ribbon: untitled groups on one raised card, the shown tab as a pill (`mac_look`). Menu arrows stay
-    // the small filled triangles (`arrow`): the framework draws a folded group's menu mark only with them, and they
-    // take less room than the stroked chevron, so more groups keep their labels at laptop widths. Tabs at rest are in
-    // the muted ink and the shown one in the accent, as the design system's tabs are.
+    let ctx = ui.ctx().clone();
+    // The Mac-style ribbon: untitled groups on one raised card, the shown tab as a pill (`mac_look`). Menus are marked
+    // with the small stroked chevron, as the earlier ribbon marked them. Every group shows at full size, labels kept,
+    // and the groups that do not fit fold into one More button (`fold`), so the row never needs to scroll. Tabs at rest
+    // are in the muted ink and the shown one in the accent, as the design system's tabs are.
     let mut look =
-        RibbonLook::new(30, 17).tabs(mac_look::UNDERLINE).row(22).arrow(10).one_line(8).body(RibbonBody::Card).untitled().fit(RibbonFit::Reduce);
+        RibbonLook::new(30, 17).tabs(mac_look::UNDERLINE).row(22).one_line(8).body(RibbonBody::Card).untitled().fit(if fold::enabled(ui.ctx()) {
+            RibbonFit::Scroll
+        } else {
+            RibbonFit::Reduce
+        });
     look.tab_ink = false;
     let output = Ribbon::new("Ribbon", &tabs, Bind::given(current))
         .id(ribbon_id())
         .look(look)
         .minimised(Bind::bound(&mut collapsed))
         .context_menu(&mut menu)
-        .show(ui, |row, key| match key {
-            TabKey::Tab("Home") => home(app, row),
-            TabKey::Tab("Insert") => insert(app, row),
-            TabKey::Tab("Draw") => draw(app, row),
-            TabKey::Tab("Design") => design(app, row),
-            TabKey::Tab("Transitions") => transitions(app, row),
-            TabKey::Tab("Animations") => animations(app, row),
-            TabKey::Tab("Slide Show") => slide_show(app, row),
-            TabKey::Tab("Record") => record(app, row),
-            TabKey::Tab("Review") => review(app, row),
-            TabKey::Tab("View") => view(app, row),
-            TabKey::Tab("Shape Format") => shape_format(app, row),
-            TabKey::Tab("Picture Format") => picture_format(app, row),
-            TabKey::Tab("Table Design") => table_design(app, row),
-            TabKey::Tab("Layout") => table_layout(app, row),
-            TabKey::Tab("Chart Design") => chart_design(app, row),
-            TabKey::Tab(DIAGRAM_TAB_ID) => smartart_design(app, row),
-            TabKey::Tab("Playback") => playback(app, row),
-            TabKey::Tab("Slide Master") => slide_master(app, row),
-            TabKey::Tab("Handout Master") => handout_master(app, row),
-            TabKey::Tab("Notes Master") => notes_master(app, row),
-            TabKey::File | TabKey::Tab(_) => {}
-        });
+        .show(ui, |row, key| fold::show_tab(&ctx, row, key, |row| tab_body(app, row, key)));
     let room = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
     mac_look::finish(ui, slots, &output, &current, room, !collapsed);
+    if let Some(row) = output.tabs.filter(|_| !collapsed) {
+        let tokens = craft::ui::runtime::env::Env::of(ui).tokens.clone();
+        let card = mac_look::card_rect(row, room, tokens.space.pad.regular, tokens.space.gap.tight);
+        fold::learn(ui.ctx(), ribbon_id(), &current, &output, card, tokens.space.pad.regular);
+    }
     if collapsed != app.ui.ribbon_collapsed {
         app.ui.ribbon_collapsed = collapsed;
     }
@@ -258,6 +247,33 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             TabKey::File => app.open_backstage(crate::backstage::Page::Home),
             TabKey::Tab(id) => app.ui.tab = id.into(),
         }
+    }
+}
+
+/// Fills the row of the tab `key`.
+fn tab_body(app: &mut SlideApp, row: &mut fold::RibbonRow<'_, '_>, key: &TabKey) {
+    match key {
+        TabKey::Tab("Home") => home(app, row),
+        TabKey::Tab("Insert") => insert(app, row),
+        TabKey::Tab("Draw") => draw(app, row),
+        TabKey::Tab("Design") => design(app, row),
+        TabKey::Tab("Transitions") => transitions(app, row),
+        TabKey::Tab("Animations") => animations(app, row),
+        TabKey::Tab("Slide Show") => slide_show(app, row),
+        TabKey::Tab("Record") => record(app, row),
+        TabKey::Tab("Review") => review(app, row),
+        TabKey::Tab("View") => view(app, row),
+        TabKey::Tab("Shape Format") => shape_format(app, row),
+        TabKey::Tab("Picture Format") => picture_format(app, row),
+        TabKey::Tab("Table Design") => table_design(app, row),
+        TabKey::Tab("Layout") => table_layout(app, row),
+        TabKey::Tab("Chart Design") => chart_design(app, row),
+        TabKey::Tab(DIAGRAM_TAB_ID) => smartart_design(app, row),
+        TabKey::Tab("Playback") => playback(app, row),
+        TabKey::Tab("Slide Master") => slide_master(app, row),
+        TabKey::Tab("Handout Master") => handout_master(app, row),
+        TabKey::Tab("Notes Master") => notes_master(app, row),
+        TabKey::File | TabKey::Tab(_) => {}
     }
 }
 

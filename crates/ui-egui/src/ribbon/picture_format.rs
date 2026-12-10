@@ -1,8 +1,9 @@
 use super::arrange::{arrange_group, size_group};
+use super::fold::{RibbonGroup, RibbonRow};
 use super::galleries::{apply_line_answer, line_menu, shapes_gallery};
 use crate::{SlideApp, icons::Icon};
 use craft::behavior::{Selection, SelectionChange, keyed};
-use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore, RibbonGroup, RibbonRow};
+use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore};
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu};
 use craft::ui::choice::{Checkbox, Radio, RadioGroup};
 use craft::ui::contract::{
@@ -23,7 +24,7 @@ use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 /// Opens the picture adjustment, style, border, crop and size groups.
-pub(crate) fn picture_format(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn picture_format(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("picture.adjust", tl!("Adjust"), Icon::Corrections.id().into()), |ui| {
         let opener = Button::new(tl!("Remove\nBackground"))
             .enabled(resolve(ui.ctx(), "picture.removeBackground").enabled)

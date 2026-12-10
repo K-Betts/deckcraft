@@ -1,5 +1,5 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, ShapeKind, SlideApp, json};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Gap, Props as _, Show as _, ShowContainer as _, Trigger};
@@ -9,7 +9,7 @@ use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::CommandRef;
 
 /// Opens the selected media clip's playback and options groups.
-pub(crate) fn playback(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn playback(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let m = app
         .session
         .active()

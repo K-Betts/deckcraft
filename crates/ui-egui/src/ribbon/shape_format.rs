@@ -1,10 +1,10 @@
 use super::arrange::{arrange_group, size_group};
+use super::fold::{RibbonGroup, RibbonRow};
 use super::galleries::{apply_fill, apply_line_answer, cref_param, effects_menu, outline_menu, quick_styles, shapes_gallery};
 use super::{Icon, SlideApp, Ui, json};
 use crate::panels::color_row::{color_menu, take_color_answer};
 use craft::behavior::{Selection, SelectionChange};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu};
 use craft::ui::contract::{
     Bind, BodyCx, CollectionEvent, PopupKind, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing, TooltipSpec,
@@ -72,7 +72,7 @@ fn stroke_guide(p: &egui::Painter, g: &deckcraft_geom::warp::Guide, color: Color
 }
 
 /// Opens shape, text, accessibility, arrangement and size controls.
-pub(crate) fn shape_format(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn shape_format(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     // Answers outlive their popup bodies. Taking each keyed answer outside group measurement
     // removes it once, so a second pass cannot reapply it.
     if let Some(pick) = take_color_answer(app, "ribbon.shapeFormat.shapeFill") {
