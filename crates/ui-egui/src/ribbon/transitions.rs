@@ -1,9 +1,10 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{
     animations::marked_options,
     design::{grid_pick, tile_groups},
 };
 use crate::{SlideApp, icons::Icon};
-use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore, RibbonGroup, RibbonRow};
+use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore};
 use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, BodyCx, Entry, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
@@ -28,7 +29,7 @@ enum SoundChoice {
 }
 
 /// Opens the current slide's transition controls.
-pub(crate) fn transitions(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn transitions(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let cur = app.session.active().and_then(|d| d.current_slide().and_then(|s| s.transition.clone()));
     let kind = cur.as_ref().map(|t| t.kind.clone()).unwrap_or_else(|| "none".into());
     row.group(RibbonGroup::new("preview", "Preview", Icon::Preview.id().into()), |ui| {

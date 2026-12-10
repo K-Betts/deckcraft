@@ -1,8 +1,8 @@
 //! The maths edition's ribbon groups. Subject packs add; they never move what is already there
 //! (principle 4).
 
+use super::fold::{RibbonGroup, RibbonRow};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
@@ -14,7 +14,7 @@ use crate::icons::Icon;
 use crate::maths::packs;
 
 /// Insert: Get Ready Starter, Practice Questions, Exam Question and Question Library (Maths pack).
-pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     if !app.pack_on(packs::MATHS) {
         return;
     }
@@ -35,7 +35,7 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 }
 
 /// Animations: Reveal Steps (Maths pack).
-pub(super) fn animations_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(super) fn animations_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     if !app.pack_on(packs::MATHS) {
         return;
     }
@@ -45,7 +45,7 @@ pub(super) fn animations_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 }
 
 /// View: Teacher Mode, and whether its marks stay when the slide changes.
-pub(super) fn view_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(super) fn view_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("teacher", "Teacher", Icon::PlayFromCurrent.id().into()), |ui| {
         Button::command(CommandRef::with_params("show.teacher", json!({"on": true})))
             .label("Teacher Mode")

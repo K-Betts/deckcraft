@@ -2,10 +2,12 @@
   "all": {
     "radius.surface": 16,
     "size.bar.status": 28,
+    "size.bar.tab": 30,
     "size.bar.title": 38,
     "size.icon.glyph_md": 16,
     "size.page.column": 1180,
     "space.inset.fit": 28,
+    "stroke.icon": 0.055,
     "typography.body.size": 13,
     "typography.body_strong.size": 13,
     "typography.caption.size": 11,
@@ -13,7 +15,7 @@
     "typography.display.size": 28,
     "typography.heading.line_height": 24,
     "typography.heading.size": 18,
-    "typography.label.size": 13,
+    "typography.label.size": 11.5,
     "typography.title.line_height": 24,
     "typography.title.size": 18
   }

@@ -1,7 +1,7 @@
 use super::arrange::arrange_group;
+use super::fold::{RibbonGroup, RibbonRow};
 use super::insert::chart_menu_types;
 use super::{Icon, SlideApp, json};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::controls::disclosure::DisclosureGlyph;
@@ -10,7 +10,7 @@ use craft::ui::menu::{Menu, MenuItem};
 use craft::ui::runtime::commands::CommandRef;
 
 /// Opens the chart's editing and arrangement groups.
-pub(crate) fn chart_design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn chart_design(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("chart.design", tl!("Chart"), Icon::ChangeChartType.id().into()), |ui| {
         let opener = Button::new(tl!("Change Chart Type"))
             .icon(Icon::ChangeChartType.id())

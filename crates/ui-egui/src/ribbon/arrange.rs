@@ -1,5 +1,5 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, SlideApp, Ui, json};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu, SplitMenuEnablement};
 use craft::ui::contract::{Bind, BodyCx, Entry, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::controls::disclosure::DisclosureGlyph;
@@ -98,7 +98,7 @@ fn align_to_slide(choice: Option<&(Vec<ShapeId>, bool)>, selection: &[ShapeId]) 
 }
 
 /// Render ordering, align, group/ungroup, and rotate controls for the current selection.
-pub(crate) fn arrange_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn arrange_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("arrange", tl!("Arrange"), IconSpec::from(Icon::AlignObjects.id())), |ui| {
         for (id, label, icon, options) in [
             (
@@ -162,7 +162,7 @@ pub(crate) fn arrange_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 }
 
 /// Shows point-bound dimensions in the user's units and the size-position command.
-pub(crate) fn size_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn size_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let bx = app
         .session
         .active()

@@ -1,10 +1,11 @@
 use super::arrange::arrange_group;
+use super::fold::{RibbonGroup, RibbonRow};
 use super::galleries::cref_param;
 use super::picture_format::style_grid;
 use super::states;
 use crate::panels::color_row::{color_menu, take_color_answer};
 use crate::{SlideApp, icons::Icon};
-use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore, RibbonGroup, RibbonRow};
+use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore};
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu, ToggleButton};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, BodyCx, Entry, Props as _, Show as _, ShowContainer as _, Trigger};
@@ -23,7 +24,7 @@ use egui::{Color32, CornerRadius, Rect, pos2, vec2};
 use serde_json::{Value, json};
 
 /// Opens table style options, shading, borders and drawing tools.
-pub(crate) fn table_design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn table_design(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let table = app.session.active().and_then(|doc| {
         doc.selected_shapes().into_iter().find_map(|shape| match &shape.kind {
             ShapeKind::Table(table) => Some(table.clone()),
@@ -241,7 +242,7 @@ fn paint_table_style(cx: &ContentPainterCx<'_>, r: Rect, id: &str, sc: &deckcraf
 }
 
 /// Opens table row, column, merge, distribution and cell alignment controls.
-pub(crate) fn table_layout(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn table_layout(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("table.rows", "Rows & Columns", Icon::InsertAbove.id().into()), |ui| {
         let opener = Button::new(tl!("Delete"))
             .icon(Icon::DeleteTable.id())

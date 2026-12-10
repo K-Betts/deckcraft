@@ -49,6 +49,33 @@ pub(crate) fn legacy(dir: &Path) -> Vec<LegacyFile<DeckSettings>> {
     vec![LegacyFile { paths: vec![dir.join(UI_FILE), dir.join(PREFS_FILE)], parse: parse_legacy }]
 }
 
+/// The store's own file in a settings directory.
+#[cfg(not(target_arch = "wasm32"))]
+const STORE_FILE: &str = "config.toml";
+
+/// The light/dark choice in the legacy `ui.json` of `dir`, when that file was saved after the store's own file.
+///
+/// The legacy file is imported only once, but the earlier DeckCraft (the maths edition before the toolkit port) keeps
+/// saving it in the same folder. A teacher who switches between the two keeps one appearance: the one chosen last.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn newer_legacy_appearance(dir: &Path) -> Option<(crate::Brightness, bool)> {
+    let modified = |name: &str| std::fs::metadata(dir.join(name)).and_then(|m| m.modified()).ok();
+    let (legacy, store) = (modified(UI_FILE)?, modified(STORE_FILE)?);
+    if legacy <= store {
+        return None;
+    }
+    let bytes = std::fs::read(dir.join(UI_FILE)).ok().filter(|b| b.len() <= LEGACY_MAX_BYTES)?;
+    legacy_appearance(&bytes)
+}
+
+/// The `brightness` and `followSystem` values of a legacy `ui.json`, when it has both.
+#[cfg(not(target_arch = "wasm32"))]
+fn legacy_appearance(bytes: &[u8]) -> Option<(crate::Brightness, bool)> {
+    let ui: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let brightness = serde_json::from_value(ui.get("brightness")?.clone()).ok()?;
+    Some((brightness, ui.get("followSystem")?.as_bool()?))
+}
+
 fn parse_legacy(files: &[LegacyInput<'_>]) -> Result<(DeckSettings, Vec<SectionError>), String> {
     let [ui, prefs] = files else {
         return Err("expected UI and preferences slots".into());
@@ -98,6 +125,22 @@ mod tests {
 
     fn options(dir: &Path) -> OpenOptions<DeckSettings> {
         OpenOptions::new(Location::Dir(dir.to_path_buf())).legacy(legacy(dir))
+    }
+
+    /// The earlier app's appearance carries over only when its `ui.json` was saved after the store's file.
+    #[test]
+    fn a_newer_legacy_appearance_wins() -> TestResult {
+        let path = dir("appearance")?;
+        std::fs::write(path.join(STORE_FILE), "")?;
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(path.join(STORE_FILE))?.set_modified(old)?;
+        std::fs::write(path.join(UI_FILE), br#"{"brightness":"light","followSystem":false,"zoom":1.0}"#)?;
+        assert_eq!(newer_legacy_appearance(&path), Some((crate::Brightness::Light, false)));
+        std::fs::File::options().write(true).open(path.join(UI_FILE))?.set_modified(old - std::time::Duration::from_secs(60))?;
+        assert_eq!(newer_legacy_appearance(&path), None, "the store was saved after the legacy file");
+        assert_eq!(legacy_appearance(br#"{"brightness":"dark"}"#), None, "both values or neither");
+        std::fs::remove_dir_all(path)?;
+        Ok(())
     }
 
     #[test]

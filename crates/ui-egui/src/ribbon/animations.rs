@@ -1,7 +1,8 @@
 use super::design::{grid_pick, tile_groups};
+use super::fold::{RibbonGroup, RibbonRow};
 use crate::{SlideApp, icons::Icon};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore, RibbonGroup, RibbonRow};
+use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore};
 use craft::ui::buttons::{Arrangement, Button, ToggleButton};
 use craft::ui::contract::{Bind, BodyCx, Entry, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::form::Field;
@@ -17,7 +18,7 @@ use egui::{Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 /// Opens the animation controls for the selected shape.
-pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn animations(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let has_sel = app.session.active().is_some_and(|d| !d.selection.shapes.is_empty());
     let cur = app.session.active().and_then(|d| {
         let slide = d.current_slide()?;

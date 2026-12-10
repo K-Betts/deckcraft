@@ -1,7 +1,8 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use crate::{SlideApp, icons::Icon, theme};
 use craft::behavior::{Selection, SelectionChange, keyed};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore, RibbonGroup, RibbonRow};
+use craft::menu::ribbon::{Gallery, GalleryFace, GalleryItem, GalleryMore};
 use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::contract::{
     Bind, BodyCx, CollectionEvent, PopupKind, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing, Trigger,
@@ -16,7 +17,7 @@ use egui::{Color32, CornerRadius, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 /// Opens the document design controls in the ribbon.
-pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let themes = deckcraft_model::theme::builtin_themes();
     let current = app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.theme.name.clone())).unwrap_or_default();
     let names: Vec<_> = themes.iter().map(|t| t.name.clone()).collect();

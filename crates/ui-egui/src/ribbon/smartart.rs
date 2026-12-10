@@ -1,7 +1,7 @@
 use super::arrange::arrange_group;
+use super::fold::{RibbonGroup, RibbonRow};
 use super::galleries::{LayoutPick, smartart_gallery};
 use super::{Icon, SlideApp, Value, json};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::contract::{Entry, Gap, Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::controls::disclosure::DisclosureGlyph;
@@ -15,7 +15,7 @@ fn menu_enabled(ui: &egui::Ui, command: &str) -> bool {
 }
 
 /// Opens the diagram's outline, layout, style and arrangement groups.
-pub(crate) fn smartart_design(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn smartart_design(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let sel = app.session.active().and_then(deckcraft_engine::cmd::smartart::selected);
     let selected_row = app.ui.smartart_row;
     let (gid, n, kind, style, colors) = match &sel {

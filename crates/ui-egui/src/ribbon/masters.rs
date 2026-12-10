@@ -1,5 +1,5 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::{Icon, SlideApp, Target, json};
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::ui::buttons::{Arrangement, Button};
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Gap, Props as _, Show as _, ShowContainer as _, Trigger};
@@ -23,7 +23,7 @@ fn master_checks(app: &SlideApp) -> (bool, bool, bool) {
 }
 
 /// Opens the slide master's layout, placeholder and theme groups.
-pub(crate) fn slide_master(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn slide_master(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     let (preserve, title, footers) = master_checks(app);
     row.group(RibbonGroup::new("master.layouts", "Edit Master", Icon::NewSlide.id().into()), |ui| {
         Button::command("master.insertLayout").icon(Icon::NewSlide.id()).label(tl!("Insert Layout")).arrangement(Arrangement::Stacked).show(ui);
@@ -96,7 +96,7 @@ pub(crate) fn slide_master(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 }
 
 /// Opens the notes master's placeholder and background groups.
-pub(crate) fn notes_master(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn notes_master(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("notes.placeholders", "Placeholders", Icon::Table.id().into()), |ui| {
         use deckcraft_model::PhType;
         let shown = |app: &SlideApp, k: PhType| {
@@ -134,7 +134,7 @@ pub(crate) fn notes_master(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
 }
 
 /// Opens the handout master's page layout, placeholder and background groups.
-pub(crate) fn handout_master(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn handout_master(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("handout.layout", "Page Layout", Icon::Layout.id().into()), |ui| {
         let opener = Button::new(format!("Slides Per Page: {}", app.ui.handout_per_page))
             .icon(Icon::Layout.id())

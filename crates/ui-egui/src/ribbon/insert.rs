@@ -1,8 +1,8 @@
+use super::fold::{RibbonGroup, RibbonRow};
 use super::galleries::{Fl, kurbo_flatten, layout_gallery, shapes_gallery};
 use super::view::zoom_menu;
 use super::{Icon, SlideApp, states};
 use craft::keymap::CommandRef;
-use craft::menu::ribbon::{RibbonGroup, RibbonRow};
 use craft::pages::ui::TableSizePicker;
 use craft::ui::buttons::{Arrangement, Button, SplitButton, SplitMenu};
 use craft::ui::contract::{Bind, BodyCx, Entry, MemoKey, MemoProps, Props as _, Show as _, ShowContainer as _, TooltipSpec, Trigger};
@@ -36,7 +36,7 @@ fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
 }
 
 /// Opens the groups for inserting slide content.
-pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
+pub(crate) fn insert(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("slides", tl!("Slides"), Icon::NewSlide.id().into()), |ui| {
         SplitButton::<()>::command("slide.new", SplitMenu::Body(Box::new(|ui, cx| layout_gallery(app, ui, cx, "slide.new", 0.0))))
             .icon(Icon::NewSlide.id())

@@ -125,9 +125,20 @@ impl SlideApp {
         if options.location != craft::settings::Location::Memory {
             options.legacy = crate::settings::legacy(std::path::Path::new(""));
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let settings_dir = match &options.location {
+            craft::settings::Location::Dir(dir) => Some(dir.clone()),
+            _ => None,
+        };
         let (store, report) = craft::settings::SettingsStore::open_with(options);
         // PLAN: assumed DeckSettings { ui: UiState, prefs: Prefs } (shell-w12)
-        let saved = store.get().clone().sanitized();
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut saved = store.get().clone().sanitized();
+        // The earlier app still saves `ui.json` beside this store: its light/dark choice, saved since, wins.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((brightness, follow_system)) = settings_dir.as_deref().and_then(crate::settings::newer_legacy_appearance) {
+            (saved.ui.brightness, saved.ui.maths.follow_system) = (brightness, follow_system);
+        }
         let mut session = Session::default();
         session.prefs = saved.prefs;
         let catalog = catalog::build(&session, 1).map_err(AppError::Catalog)?;
