@@ -6,6 +6,7 @@ mod equation;
 pub(crate) mod exam_library;
 mod exam_question;
 mod get_ready;
+pub(crate) mod insert_questions;
 mod practice;
 pub(crate) mod question_pane;
 mod taught;
@@ -36,6 +37,11 @@ pub(crate) fn take_text(app: &mut SlideApp, purpose: &str) -> Option<Result<Stri
 /// A file the browser read for a maths dialog (see [`pick_text`]).
 pub(crate) fn text_arrived(app: &mut SlideApp, purpose: &'static str, bytes: &[u8]) {
     app.maths.picked_text = Some((purpose, text(bytes.to_vec())));
+}
+
+/// A new seed for questions, as the dialogs make them.
+pub(crate) fn get_ready_seed() -> u64 {
+    get_ready::fresh_seed()
 }
 
 fn text(bytes: Vec<u8>) -> Result<String, String> {
@@ -79,6 +85,7 @@ fn title(id: &str) -> Option<&'static str> {
         "examQuestion" => "Exam Question",
         "examLibrary" => "Question Library",
         "practice" => "Practice Questions",
+        "insertQuestions" => "Insert Questions",
         "chooseSkill" => "Choose a Skill",
         "questionBank" => "Manage Questions",
         "update" => "Update DeckCraft",
@@ -119,6 +126,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "examQuestion" => exam_question::exam_question_dialog(app, ui, d),
         "examLibrary" => exam_library::dialog(app, ui, d),
         "practice" => practice::practice_dialog(app, ui, d),
+        "insertQuestions" => insert_questions::dialog(app, ui, d),
         "chooseSkill" => get_ready::choose_skill_dialog(app, ui, d),
         "questionBank" => get_ready::question_bank_dialog(app, ui, d),
         "update" => crate::maths::update_ui::dialog(app, ui),

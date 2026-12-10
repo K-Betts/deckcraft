@@ -41,6 +41,8 @@ pub(crate) struct PaneState {
     exam_skill: String,
     exam_tier: String,
     error: Option<String>,
+    /// The Insert Questions search: what was typed and the skills it found.
+    pub(super) found: Option<(String, Vec<SetSkill>)>,
     /// The slide the pane last opened itself for.
     pub(crate) seen: Option<(u64, u64)>,
 }
@@ -62,6 +64,7 @@ impl Default for PaneState {
             exam_skill: String::new(),
             exam_tier: String::new(),
             error: None,
+            found: None,
             seen: None,
         }
     }
@@ -84,7 +87,7 @@ fn fingerprint(app: &SlideApp) -> Fingerprint {
 }
 
 /// The skills a set can be made from, worked out once per bank.
-fn skills(app: &mut SlideApp) -> Vec<SetSkill> {
+pub(super) fn skills(app: &mut SlideApp) -> Vec<SetSkill> {
     let fp = fingerprint(app);
     if let Some((had, list)) = &app.maths.qpane.skills
         && *had == fp
@@ -97,7 +100,7 @@ fn skills(app: &mut SlideApp) -> Vec<SetSkill> {
 }
 
 /// The teacher's own questions travel with a command, as the dialogs send them.
-fn with_bank(app: &SlideApp, mut params: Value) -> Result<Value, String> {
+pub(crate) fn with_bank(app: &SlideApp, mut params: Value) -> Result<Value, String> {
     let m = &app.ui.maths;
     if !m.my_questions.is_empty() || !m.my_templates.is_empty() || !m.removed_questions.is_empty() {
         let bank = question_bank(app).map_err(|_| "the question bank could not be read".to_string())?;
@@ -396,7 +399,7 @@ fn set_slide(app: &mut SlideApp, ui: &mut Ui, index: usize, slide: &deckcraft_mo
         }
     }
     ui.add_space(6.0);
-    hint(ui, &t, "The answers are in the speaker notes. Each change is one Undo.");
+    hint(ui, &t, "Each answer shows on a click, and all are in the speaker notes. Each change is one Undo.");
 }
 
 /// A small circular-arrow button, drawn (not a font glyph, which not every font has).

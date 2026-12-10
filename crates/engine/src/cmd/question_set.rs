@@ -32,7 +32,7 @@ pub const ANSWERS_TAG: &str = "deckcraft.questionSetAnswers";
 /// The fewest and most questions on one set.
 pub const MIN_COUNT: usize = 4;
 pub const MAX_COUNT: usize = 12;
-pub const DEFAULT_COUNT: usize = 12;
+pub const DEFAULT_COUNT: usize = 8;
 /// The most columns a set is laid out in (0 means "choose for me").
 pub const MAX_COLUMNS: u8 = 3;
 /// The names of the boxes holding a question (with its letter) and an answer start with these.
@@ -41,6 +41,10 @@ const ANSWER_SHAPE: &str = "Set answer ";
 /// Tries to find numbers that give a question not already on the slide.
 const FRESH_TRIES: u64 = 40;
 const TEXT: &str = "#1F2937";
+/// The colour of an answer on the set's own slide.
+const ANSWER_ACCENT: &str = "#0E7C66";
+/// The names of the answer boxes on the set's slide start with this.
+pub const ANSWER_ON_SLIDE: &str = "Set shown answer ";
 const ACCENT: &str = "#2F6FB0";
 const ANSWER_TEXT: &str = "#14532D";
 
@@ -51,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Question Set",
             ["Insert", "Slides From"],
             None,
-            "{skill: a skill key (see questions.skills), difficulty?: 1-4 (support, core, stretch, exam style; default 2), count?: 4-12 (default 12), columns?: 0-3 (0 = choose), title?: text (default the skill's name), answers?: bool (an answers slide after it; the answers are always in the notes), seed?: number, bank?: path, bankJson?: a question bank as JSON text, at?: index for the new slide, replace?: index of a slide to replace (turn it into this set)} → {index, count, questions: [text], answersIndex?}",
+            "{skill?: a skill key (see questions.skills), search?: what a teacher types (the best match is used when there is no skill), difficulty?: 1-4 (support, core, stretch, exam style; default core, or the skill's nearest level), count?: 4-12 (default 8), columns?: 0-3 (0 = choose), title?: text (default the shared instruction, else the skill's name), inline?: bool (default true: each answer right after its question, appearing one per click), answers?: bool (an answers slide after it; the answers are always in the notes), seed?: number, bank?: path, bankJson?: a question bank as JSON text, at?: index for the new slide, replace?: index of a slide to replace (turn it into this set)} → {index, count, questions: [text], answersIndex?}",
             has_doc,
             insert_set
         ),
@@ -78,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Question Set Options",
             [],
             None,
-            "{index?: the set's slide, skill?, difficulty?: 1-4, count?: 4-12, columns?: 0-3, title?, answers?: bool, seed?, bank?, bankJson?} → {index, count, questions: [text], answersIndex?} (a new skill or level makes new questions; a new count keeps the ones already there)",
+            "{index?: the set's slide, skill?, difficulty?: 1-4, count?: 4-12, columns?: 0-3, title?, inline?: bool, answers?: bool, seed?, bank?, bankJson?} → {index, count, questions: [text], answersIndex?} (a new skill or level makes new questions; a new count keeps the ones already there)",
             has_doc,
             set_options
         ),
@@ -87,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Question Set Skills",
             [],
             None,
-            "{search?: words, bank?, bankJson?} → {skills: [{key, name, strand, year, levels: [support, core, stretch, exam style] (question types at each)}]}",
+            "{search?: words as a teacher types them (synonyms and fractions like 1/3 and 1/6 count), bank?, bankJson?} → {skills: [{key, name, strand, year, levels: [support, core, stretch, exam style] (question types at each), example}]} (best match first when searching)",
             has_doc,
             list_skills
         ),
@@ -128,6 +132,9 @@ pub struct SetState {
     /// An answers slide follows the set.
     #[serde(default)]
     pub answers: bool,
+    /// Each answer is on the slide right after its question, appearing on a click.
+    #[serde(default = "yes")]
+    pub inline: bool,
     pub title: String,
     pub items: Vec<SetItem>,
     /// The instruction every question started with when the set was made ("Work out"): it is
@@ -221,6 +228,10 @@ impl SetState {
     }
 }
 
+fn yes() -> bool {
+    true
+}
+
 /// What kind of question slide a slide is, for the Questions pane.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SlideKind {
@@ -274,6 +285,10 @@ pub struct SetSkill {
     /// How many question types there are at support, core, stretch and exam style.
     pub levels: [usize; 4],
     pub keywords: Vec<String>,
+    /// One question of the skill (at its first level), to show what it looks like.
+    pub example: String,
+    /// The words of its questions, its block and source, for searching.
+    pub about: String,
 }
 
 impl SetSkill {
@@ -292,6 +307,184 @@ impl SetSkill {
     }
 }
 
+// ── finding a skill from what a teacher types ──────────────────────────────────────────────────
+
+/// Words that mean the same thing when looking for a skill.
+fn canonical(w: &str) -> Option<&'static str> {
+    Some(match w {
+        "add" | "adding" | "addition" | "sum" | "sums" | "plus" | "total" | "+" => "add",
+        "subtract" | "subtracting" | "subtraction" | "minus" | "take" | "difference" | "−" | "-" => "subtract",
+        "multiply" | "multiplying" | "multiplication" | "times" | "product" | "×" => "multiply",
+        "divide" | "dividing" | "division" | "÷" => "divide",
+        "denominator" | "denominators" | "denom" | "denoms" | "bottom" => "denominator",
+        "numerator" | "numerators" | "top" => "numerator",
+        "fraction" | "fractions" | "frac" | "fracs" => "fraction",
+        "same" | "equal" => "same",
+        "multiple" | "multiples" | "related" => "multiple",
+        "different" | "unlike" | "any" | "unrelated" => "different",
+        "equation" | "equations" => "equation",
+        "negative" | "negatives" | "directed" => "negative",
+        _ => return None,
+    })
+}
+
+const STOP: [&str; 32] = [
+    "a",
+    "an",
+    "the",
+    "with",
+    "of",
+    "and",
+    "to",
+    "in",
+    "for",
+    "e",
+    "g",
+    "eg",
+    "where",
+    "each",
+    "other",
+    "one",
+    "is",
+    "are",
+    "question",
+    "questions",
+    "some",
+    "on",
+    "by",
+    "my",
+    "me",
+    "i",
+    "it",
+    "its",
+    "their",
+    "them",
+    "that",
+    "this",
+];
+
+/// The words of `text` as a search sees them: lower case, plurals and synonyms folded.
+fn words(text: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let mut out: Vec<String> = vec![];
+    for raw in lower.split(|c: char| !(c.is_alphanumeric() || c == '+' || c == '−' || c == '×' || c == '÷')) {
+        if raw.is_empty() || STOP.contains(&raw) || raw.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let w = match canonical(raw) {
+            Some(c) => c.to_string(),
+            None if raw.len() > 4 && raw.ends_with('s') && !raw.ends_with("ss") => raw.trim_end_matches('s').to_string(),
+            None => raw.to_string(),
+        };
+        if !out.contains(&w) {
+            out.push(w);
+        }
+    }
+    out
+}
+
+/// What fractions written in the search ("1/3 and 1/6") say about the denominators.
+fn fraction_words(text: &str) -> Vec<&'static str> {
+    let mut dens: Vec<u64> = vec![];
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '/' {
+            let before = chars[..i].iter().rev().take_while(|c| c.is_ascii_digit()).count();
+            let after: String = chars[i + 1..].iter().take_while(|c| c.is_ascii_digit()).collect();
+            if before > 0 && !after.is_empty() {
+                dens.extend(after.parse::<u64>().ok().filter(|d| *d > 0));
+            }
+        }
+        i += 1;
+    }
+    if dens.len() < 2 {
+        return if dens.is_empty() { vec![] } else { vec!["fraction"] };
+    }
+    let (lo, hi) = (dens.iter().min().copied().unwrap_or(1), dens.iter().max().copied().unwrap_or(1));
+    let kind = if lo == hi {
+        "same"
+    } else if dens.iter().all(|d| hi % d == 0) {
+        "multiple"
+    } else {
+        "different"
+    };
+    let op = if text.contains('-') || text.contains('−') { "subtract" } else { "add" };
+    vec!["fraction", "denominator", kind, op]
+}
+
+/// A skill found by a search, best first.
+#[derive(Clone, Debug)]
+pub struct SkillHit {
+    pub skill: SetSkill,
+    pub score: u32,
+}
+
+/// The skills that fit what a teacher typed, best first, at most `limit`: matched on the skill's
+/// name (most), its keywords, then its strand, block and the words of its questions. Synonyms
+/// count (adding, sum, plus), and fractions typed as an example ("1/3 and 1/6") count as what
+/// they show (one denominator a multiple of the other).
+pub fn search_skills(bank: &Bank, query: &str, limit: usize) -> Vec<SkillHit> {
+    search_in(&set_skills(bank), query, limit)
+}
+
+/// [`search_skills`] over a list of skills already worked out.
+pub fn search_in(skills: &[SetSkill], query: &str, limit: usize) -> Vec<SkillHit> {
+    let mut q = words(query);
+    let shown = fraction_words(query);
+    // What typed fractions show about their denominators counts more than any one word.
+    let kind = shown.get(2).copied();
+    for w in shown {
+        if !q.iter().any(|x| x == w) {
+            q.push(w.to_string());
+        }
+    }
+    if q.is_empty() {
+        return vec![];
+    }
+    let mut hits: Vec<(u32, usize, usize, SetSkill)> = vec![];
+    for sk in skills.iter().cloned() {
+        let name = words(&sk.name);
+        let keys = words(&sk.keywords.join(" "));
+        let rest = words(&format!("{} {} {}", sk.strand, sk.year, sk.about));
+        let mut score = 0;
+        let mut matched = 0;
+        for w in &q {
+            let prefix = |list: &[String]| w.len() >= 4 && list.iter().any(|h| h.starts_with(w.as_str()));
+            let got = if name.contains(w) {
+                6
+            } else if keys.contains(w) {
+                3
+            } else if rest.contains(w) {
+                2
+            } else if prefix(&name) {
+                3
+            } else if prefix(&keys) || prefix(&rest) {
+                1
+            } else {
+                0
+            };
+            if got > 0 {
+                matched += 1;
+            }
+            score += got;
+        }
+        // Most of what was typed must be there.
+        if matched == 0 || matched * 2 < q.len() {
+            continue;
+        }
+        if let Some(k) = kind
+            && name.iter().any(|n| n == k)
+        {
+            score += 6;
+        }
+        let extra = name.iter().filter(|n| !q.contains(n)).count();
+        hits.push((score, q.len() - matched, extra, sk));
+    }
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    hits.into_iter().take(limit).map(|(score, _, _, skill)| SkillHit { skill, score }).collect()
+}
+
 /// The question for a template's first seed, when it can go in a set (no figure).
 fn sample(t: &Template) -> Option<Question> {
     t.instantiate(0).ok().filter(|q| q.diagram.is_none() && !q.needs_diagram)
@@ -306,11 +499,29 @@ pub fn set_skills(bank: &Bank) -> Vec<SetSkill> {
             Some(i) => i,
             None => {
                 let name = if q.subtopic.trim().is_empty() { q.topic.clone() } else { q.subtopic.clone() };
-                out.push(SetSkill { key, name, strand: q.topic.clone(), year: q.year_group(), levels: [0; 4], keywords: vec![] });
+                out.push(SetSkill {
+                    key,
+                    name,
+                    strand: q.topic.clone(),
+                    year: q.year_group(),
+                    levels: [0; 4],
+                    keywords: vec![],
+                    example: String::new(),
+                    about: q.source.clone(),
+                });
                 out.len() - 1
             }
         };
         let sk = &mut out[at];
+        // The example is the easiest level's question.
+        let lowest = sk.levels.iter().position(|n| *n > 0).map(|i| i + 1).unwrap_or(9);
+        if sk.example.is_empty() || usize::from(q.difficulty) < lowest {
+            sk.example = q.text.clone();
+        }
+        if sk.about.len() < 2000 {
+            sk.about.push(' ');
+            sk.about.push_str(&crate::latex::plain(&q.text));
+        }
         if let Some(n) = sk.levels.get_mut(usize::from(q.difficulty).saturating_sub(1)) {
             *n += 1;
         }
@@ -458,8 +669,21 @@ fn next_seed(st: &SetState) -> u64 {
 fn insert_set(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "questions.insertSet";
     let bank = bank_from(s, p, cmd)?;
-    let skill = str_param(p, "skill").map(str::trim).filter(|k| !k.is_empty()).ok_or_else(|| bad(cmd, "say which `skill` (see questions.skills)"))?;
-    let difficulty = level_param(cmd, p)?.unwrap_or(2);
+    let found =
+        match (str_param(p, "skill").map(str::trim).filter(|k| !k.is_empty()), str_param(p, "search").map(str::trim).filter(|k| !k.is_empty())) {
+            (Some(k), _) => k.to_string(),
+            (None, Some(words)) => search_skills(&bank, words, 1)
+                .into_iter()
+                .next()
+                .map(|h| h.skill.key)
+                .ok_or_else(|| bad(cmd, format!("no skill matches “{words}”; try other words")))?,
+            (None, None) => return Err(bad(cmd, "say which `skill` (see questions.skills), or `search` words")),
+        };
+    let skill = found.as_str();
+    let difficulty = match level_param(cmd, p)? {
+        Some(d) => d,
+        None => set_skills(&bank).iter().find(|k| k.key == skill).map(SetSkill::default_level).unwrap_or(2),
+    };
     let count = count_param(cmd, p)?.unwrap_or(DEFAULT_COUNT);
     let columns = columns_param(cmd, p)?.unwrap_or(0);
     let seed = p.get("seed").and_then(Value::as_u64).unwrap_or(0);
@@ -475,6 +699,7 @@ fn insert_set(s: &mut Session, p: &Value) -> Result<Value> {
         difficulty,
         columns,
         answers: bool_param(p, "answers").unwrap_or(false),
+        inline: bool_param(p, "inline").unwrap_or(true),
         items,
         lead: None,
     };
@@ -608,8 +833,15 @@ fn set_options(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(a) = bool_param(p, "answers") {
         state.answers = a;
     }
+    if let Some(a) = bool_param(p, "inline") {
+        state.inline = a;
+    }
     let questions = set_questions(cmd, &bank, &state)?;
-    let same_layout = state.items.len() == old.items.len() && state.columns == old.columns && state.title == old.title && state.lead == old.lead;
+    let same_layout = state.items.len() == old.items.len()
+        && state.columns == old.columns
+        && state.title == old.title
+        && state.lead == old.lead
+        && state.inline == old.inline;
     let answers = if same_layout { refresh(s, index, &state, &questions, None)? } else { redraw(s, index, &state, &questions)? };
     Ok(result(index, &questions, answers))
 }
@@ -617,10 +849,11 @@ fn set_options(s: &mut Session, p: &Value) -> Result<Value> {
 fn list_skills(s: &mut Session, p: &Value) -> Result<Value> {
     let bank = bank_from(s, p, "questions.skills")?;
     let words = str_param(p, "search").unwrap_or("").trim();
-    let skills: Vec<Value> = set_skills(&bank)
+    let found: Vec<SetSkill> =
+        if words.is_empty() { set_skills(&bank) } else { search_skills(&bank, words, 50).into_iter().map(|h| h.skill).collect() };
+    let skills: Vec<Value> = found
         .into_iter()
-        .filter(|k| words.is_empty() || k.matches(words))
-        .map(|k| json!({"key": k.key, "name": k.name, "strand": k.strand, "year": k.year, "levels": k.levels}))
+        .map(|k| json!({"key": k.key, "name": k.name, "strand": k.strand, "year": k.year, "levels": k.levels, "example": k.example}))
         .collect();
     Ok(json!({"skills": skills}))
 }
@@ -714,18 +947,17 @@ fn fill_of(hex: &str) -> deckcraft_model::style::Fill {
     Fill::solid(ColorRef::rgb(deckcraft_color::Rgba::from_hex(hex).unwrap_or_default()))
 }
 
-/// One left-aligned paragraph: the letter (`a)`), a tab, then words and inline equations
-/// (`$…$`). The letter hangs: wrapped lines line up with the question, not the letter. A
-/// fraction stays in the line as an inline equation (`m:oMath`), as PowerPoint stores maths
-/// typed among words, so the letter and the question share a baseline.
-fn line_paragraph(label: &str, text: &str, size: f64, color: &str) -> Paragraph {
+/// One left-aligned paragraph: the letter (`a)`) and a tab when there is one, then words and
+/// inline equations (`$…$`). The letter hangs: wrapped lines line up with the question, not the
+/// letter. A fraction stays in the line as an inline equation (`m:oMath`), as PowerPoint stores
+/// maths typed among words, so the letter and the question share a baseline.
+fn line_paragraph(label: Option<&str>, text: &str, size: f64, color: &str) -> Paragraph {
     use crate::latex::{Segment, segments};
     let fill = fill_of(color);
     let props = RunProps { size: Some(size), fill: Some(fill.clone()), ..Default::default() };
     let label_props = RunProps { bold: Some(true), fill: Some(fill_of(ACCENT)), ..props.clone() };
-    let lead = [Run::with(label.to_string(), label_props), Run::with("\t", props.clone())];
+    let lead = label.map(|l| [Run::with(l.to_string(), label_props), Run::with("\t", props.clone())]).into_iter().flatten();
     let runs = lead
-        .into_iter()
         .chain(segments(text).into_iter().map(|seg| match seg {
             Segment::Text(t) => Run::with(t, props.clone()),
             Segment::Math(m) => {
@@ -733,24 +965,33 @@ fn line_paragraph(label: &str, text: &str, size: f64, color: &str) -> Paragraph 
                 Run {
                     text: crate::equation::to_plain(&parsed),
                     props: RunProps { font: Some("Cambria Math".into()), ..props.clone() },
-                    kind: RunKind::Math { omml: crate::equation::to_omml_inline_sized(&parsed, Some(size)) },
+                    // The colour goes in the maths' own run properties too, where PowerPoint reads it.
+                    kind: RunKind::Math {
+                        omml: crate::equation::to_omml_inline_sized(&parsed, Some(size)).replace(
+                            "i=\"1\"><a:latin",
+                            &format!("i=\"1\"><a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill><a:latin", color.trim_start_matches('#')),
+                        ),
+                    },
                 }
             }
         }))
         .collect();
     let mut para = Paragraph { runs, ..Default::default() };
     para.props.align = Some(Align::Left);
-    let hang = Grid::label(size);
-    para.props.margin_left = Some(hang);
-    para.props.indent = Some(-hang);
+    if label.is_some() {
+        let hang = Grid::label(size);
+        para.props.margin_left = Some(hang);
+        para.props.indent = Some(-hang);
+    }
     para
 }
 
-fn body(label: &str, text: &str, size: f64, color: &str) -> TextBody {
+/// A question (with its letter) or an answer, in a box that is sized to its text.
+fn body(label: Option<&str>, text: &str, size: f64, color: &str) -> TextBody {
     let mut body = TextBody { paragraphs: vec![line_paragraph(label, text, size, color)], ..Default::default() };
-    body.body.wrap = Some(true);
-    body.body.anchor = Some(Anchor::Top);
-    body.body.autofit = Some(AutoFit::None);
+    body.body.wrap = Some(false);
+    body.body.anchor = Some(if label.is_some() { Anchor::Top } else { Anchor::Middle });
+    body.body.autofit = Some(AutoFit::Shape);
     body
 }
 
@@ -763,37 +1004,170 @@ fn text_box(s: &mut Session, name: String, rect: [f64; 4], text: TextBody) -> Re
     Ok(u64::from(super::insert::add_shape(s, "questions.insertSet", shape, false)?.0))
 }
 
+/// What goes after a question on the slide: "= ½" for a sum to work out, the answer alone when
+/// it is a statement of its own ("x = 3") or the question is not a calculation.
+pub fn answer_after(question: &str, answer: &str) -> String {
+    let has_equals = crate::latex::plain(answer).contains('=');
+    let sum = match split_lead(question) {
+        // A bare sum ("$3 - 5$") with no words round it.
+        None => crate::latex::segments(question).iter().all(|g| match g {
+            crate::latex::Segment::Text(t) => !t.chars().any(char::is_alphabetic),
+            crate::latex::Segment::Math(_) => true,
+        }),
+        Some((lead, _)) => {
+            let l = lead.to_lowercase();
+            ["work out", "calculate", "evaluate", "simplify", "expand", "factoris", "factoriz"].iter().any(|w| l.starts_with(w))
+        }
+    };
+    if sum && !has_equals { format!("= {answer}") } else { answer.to_string() }
+}
+
+/// Maths as plain text for the notes, with a mixed number kept apart from its fraction
+/// ("1 1/4", never "11/4").
+pub fn notes_text(text: &str) -> String {
+    let mut spaced = String::with_capacity(text.len() + 8);
+    let mut prev: Option<char> = None;
+    for (i, c) in text.char_indices() {
+        if c == '\\' && prev.is_some_and(|p| p.is_ascii_digit()) && text[i..].starts_with("\\frac") {
+            spaced.push_str("$ $");
+        }
+        spaced.push(c);
+        prev = Some(c);
+    }
+    plain_answer(&spaced).replace("  ", " ")
+}
+
 /// The speaker notes: the answers, and what the set practises.
 fn notes(state: &SetState, questions: &[Question]) -> String {
     let mut out = String::from("Answers:\n");
     for (i, q) in questions.iter().enumerate() {
-        out.push_str(&format!("{} {}    ({})\n", letter(i), plain_answer(&q.answer), plain_answer(&q.text)));
+        out.push_str(&format!("{} {}    ({})\n", letter(i), notes_text(&q.answer), notes_text(&q.text)));
     }
     let level = questions::LEVEL_NAMES.get(usize::from(state.difficulty).saturating_sub(1)).copied().unwrap_or("");
     out.push_str(&format!("\nSkill: {} ({level})", state.skill_name));
+    if state.inline {
+        out.push_str("\nEach click shows the next answer.");
+    }
     out
 }
 
-/// A titled slide of the set's grid at `at`; returns its index.
-fn draw_grid(s: &mut Session, title: &str, texts: &[&str], columns: u8, shape: &str, color: &str, at: usize) -> Result<usize> {
+/// One cell of a grid: the question (with its letter) and, when the answers are on the slide,
+/// its answer right after it.
+struct Cell<'a> {
+    question: &'a str,
+    answer: Option<String>,
+}
+
+fn shape_xfrm(s: &Session, index: usize, id: u64) -> Option<deckcraft_geom::Xfrm> {
+    s.doc().ok()?.doc.slides.get(index)?.shapes.iter().find(|sh| u64::from(sh.id.0) == id)?.xfrm
+}
+
+fn edit_shape(s: &mut Session, index: usize, id: u64, f: impl FnOnce(&mut deckcraft_model::Shape)) -> Result<()> {
+    s.edit(|doc, _| {
+        if let Some(sl) = doc.slides.get_mut(index)
+            && let Some(sh) = Arc::make_mut(sl).shapes.iter_mut().find(|sh| u64::from(sh.id.0) == id)
+        {
+            f(sh);
+        }
+        Ok(())
+    })
+}
+
+/// Sizes the question box at `q` to its text inside `cell` (wrapping only when it must), and
+/// puts the answer box `a` right after it on the same line. The slide at `index` is current.
+fn place(s: &mut Session, index: usize, q: u64, a: Option<u64>, cell: [f64; 4]) -> Result<()> {
+    use deckcraft_model::ShapeId;
+    let fit = |s: &mut Session, id: u64| super::text::fit_text_box(s, ShapeId(u32::try_from(id).unwrap_or(0)));
+    let answer_w = match a {
+        Some(a) => {
+            fit(s, a)?;
+            shape_xfrm(s, index, a).map(|x| x.w).unwrap_or(0.0) + 6.0
+        }
+        None => 0.0,
+    };
+    fit(s, q)?;
+    let room = (cell[2] - answer_w - 30.0).max(cell[2] * 0.5);
+    if shape_xfrm(s, index, q).is_some_and(|x| x.w > room) {
+        // Too long for one line beside its answer: wrap it in the room there is.
+        edit_shape(s, index, q, |sh| {
+            if let Some(x) = sh.xfrm.as_mut() {
+                x.w = room;
+            }
+            if let Some(t) = sh.text.as_mut() {
+                t.body.wrap = Some(true);
+            }
+        })?;
+        fit(s, q)?;
+    }
+    // A statement ("x = 3") stands a little apart from its question; "= ½" follows on.
+    let gap = match a {
+        Some(a) => {
+            let st = s.doc()?;
+            let sh = st.doc.slides.get(index).and_then(|sl| sl.shapes.iter().find(|sh| u64::from(sh.id.0) == a));
+            let text = sh.and_then(|sh| sh.text.as_ref()).map(|t| t.paragraphs.iter().map(|p| p.text()).collect::<String>()).unwrap_or_default();
+            let size = sh.and_then(|sh| sh.text.as_ref()?.paragraphs.first()?.runs.first()?.props.size).unwrap_or(20.0);
+            if text.trim_start().starts_with('=') { 0.0 } else { size * 1.2 }
+        }
+        None => 0.0,
+    };
+    if let (Some(a), Some(qx)) = (a, shape_xfrm(s, index, q)) {
+        edit_shape(s, index, a, |sh| {
+            if let Some(x) = sh.xfrm.as_mut() {
+                // Level with the question's first line, just after its end.
+                let one_line = qx.h.min(x.h.max(1.0) * 1.8);
+                x.x = (qx.x + qx.w - 2.0 + gap).min(cell[0] + cell[2] - x.w).max(qx.x);
+                x.y = qx.y;
+                x.h = one_line.max(x.h);
+            }
+            if let Some(t) = sh.text.as_mut() {
+                t.body.autofit = Some(AutoFit::None);
+            }
+        })?;
+    }
+    Ok(())
+}
+
+fn slide_size(s: &Session) -> Result<(f64, f64)> {
+    let d = &s.doc()?.doc;
+    Ok((d.slide_size.width.max(320.0), d.slide_size.height.max(240.0)))
+}
+
+/// The grid of `cells` and the text size that fits them.
+fn layout(cells: &[Cell], columns: u8, w: f64, h: f64) -> (Grid, f64) {
+    let joined: Vec<String> = cells.iter().map(|c| format!("{} {}", c.question, c.answer.as_deref().unwrap_or(""))).collect();
+    let texts: Vec<&str> = joined.iter().map(String::as_str).collect();
+    let grid = Grid::new(cells.len(), columns, &texts, w, h);
+    let size = grid.fit(&texts);
+    (grid, size)
+}
+
+/// A titled slide of `cells` at `at`; returns its index. Answers on the slide appear one per
+/// click, in letter order.
+fn draw_grid(s: &mut Session, title: &str, cells: &[Cell], columns: u8, shape: &str, color: &str, at: usize) -> Result<usize> {
     s.execute("slide.new", &json!({"layout": "titleOnly", "title": title, "at": at}))?;
     let index = s.doc()?.selection.slide;
     s.execute("slide.rename", &json!({"name": title, "index": index}))?;
-    let (w, h, title_id) = {
-        let st = s.doc()?;
-        let (w, h) = (st.doc.slide_size.width.max(320.0), st.doc.slide_size.height.max(240.0));
-        let id = st.doc.slides.get(index).and_then(|sl| sl.shapes.iter().find(|x| x.ph_type().is_some_and(|k| k.is_title())).map(|x| x.id.0));
-        (w, h, id)
-    };
+    let (w, h) = slide_size(s)?;
+    let title_id = s.doc()?.doc.slides.get(index).and_then(|sl| sl.shapes.iter().find(|x| x.ph_type().is_some_and(|k| k.is_title())).map(|x| x.id.0));
     let u = (w / 960.0).min(h / 540.0);
     if let Some(id) = title_id {
         s.execute("shape.setBounds", &json!({"ids": [id], "x": 44.0 * u, "y": 18.0 * u, "w": w - 88.0 * u, "h": 60.0 * u}))?;
         edit_runs(s, u64::from(id), |r| r.size = Some(34.0 * u))?;
     }
-    let grid = Grid::new(texts.len(), columns, texts, w, h);
-    let size = grid.fit(texts);
-    for (i, t) in texts.iter().enumerate() {
-        text_box(s, format!("{shape}{}", letter(i)), grid.cell(i), body(&letter(i), t, size, color))?;
+    let (grid, size) = layout(cells, columns, w, h);
+    let mut answers = vec![];
+    for (i, c) in cells.iter().enumerate() {
+        let cell = grid.cell(i);
+        let q = text_box(s, format!("{shape}{}", letter(i)), cell, body(Some(&letter(i)), c.question, size, color))?;
+        let a = match &c.answer {
+            Some(text) => Some(text_box(s, format!("{ANSWER_ON_SLIDE}{}", letter(i)), cell, body(None, text, size, ANSWER_ACCENT))?),
+            None => None,
+        };
+        place(s, index, q, a, cell)?;
+        answers.extend(a);
+    }
+    for a in answers {
+        s.execute("animation.add", &json!({"ids": [a], "effect": "appear", "start": "onClick"}))?;
     }
     Ok(index)
 }
@@ -809,27 +1183,30 @@ fn set_tag(s: &mut Session, index: usize, key: &str, value: String) -> Result<()
     })
 }
 
+fn question_cells<'a>(state: &SetState, questions: &'a [Question]) -> Vec<Cell<'a>> {
+    questions.iter().map(|q| Cell { question: state.on_slide(&q.text), answer: state.inline.then(|| answer_after(&q.text, &q.answer)) }).collect()
+}
+
+/// Draws the separate answers slide after the set at `index`.
+fn draw_answers_slide(s: &mut Session, state: &SetState, questions: &[Question], index: usize) -> Result<usize> {
+    let cells: Vec<Cell> = questions.iter().map(|q| Cell { question: q.answer.as_str(), answer: None }).collect();
+    let a = draw_grid(s, &format!("Answers: {}", state.title.trim_end_matches(':')), &cells, state.columns, ANSWER_SHAPE, ANSWER_TEXT, index + 1)?;
+    s.execute("slide.notes", &json!({"text": format!("Answers to “{}”.", state.title), "index": a}))?;
+    set_tag(s, a, ANSWERS_TAG, "1".into())?;
+    Ok(a)
+}
+
 /// Draws the set (and its answers slide) at `at`. With `replacing`, the slide now just after the
 /// new one is the slide it replaces, and is removed. Returns the set's index and the answers'.
 fn draw(s: &mut Session, state: &SetState, questions: &[Question], at: usize, replacing: bool) -> Result<(usize, Option<usize>)> {
-    let texts: Vec<&str> = questions.iter().map(|q| state.on_slide(&q.text)).collect();
-    let index = draw_grid(s, &state.title, &texts, state.columns, QUESTION_SHAPE, TEXT, at)?;
+    let index = draw_grid(s, &state.title, &question_cells(state, questions), state.columns, QUESTION_SHAPE, TEXT, at)?;
     s.execute("slide.notes", &json!({"text": notes(state, questions), "index": index}))?;
     let tag = serde_json::to_string(state).map_err(|e| bad("questions.insertSet", e.to_string()))?;
     set_tag(s, index, SET_TAG, tag)?;
     if replacing {
         s.execute("slide.delete", &json!({"index": index + 1}))?;
     }
-    let answers = if state.answers {
-        let answers: Vec<&str> = questions.iter().map(|q| q.answer.as_str()).collect();
-        let a =
-            draw_grid(s, &format!("Answers: {}", state.title.trim_end_matches(':')), &answers, state.columns, ANSWER_SHAPE, ANSWER_TEXT, index + 1)?;
-        s.execute("slide.notes", &json!({"text": format!("Answers to “{}”.", state.title), "index": a}))?;
-        set_tag(s, a, ANSWERS_TAG, "1".into())?;
-        Some(a)
-    } else {
-        None
-    };
+    let answers = if state.answers { Some(draw_answers_slide(s, state, questions, index)?) } else { None };
     s.execute("slide.go", &json!({"index": index}))?;
     Ok((index, answers))
 }
@@ -843,70 +1220,76 @@ fn redraw(s: &mut Session, index: usize, state: &SetState, questions: &[Question
     Ok(draw(s, state, questions, index, true)?.1)
 }
 
-/// New questions in the boxes already on the slide, so anything the teacher moved stays where it
-/// is; the text size is fitted again. `only`: just that question changed. Falls back to drawing
-/// the slide again when its boxes are not all there.
+/// New questions (and answers) in the boxes already on the slide, so a box the teacher moved
+/// stays where it is and the answers keep their click animations; each answer moves to just
+/// after its new question. `only`: just that question changed. Falls back to drawing the slide
+/// again when its boxes are not all there.
 fn refresh(s: &mut Session, index: usize, state: &SetState, questions: &[Question], only: Option<usize>) -> Result<Option<usize>> {
     let answers_at = index + 1;
     let has_answers = s.doc()?.doc.slides.get(answers_at).is_some_and(|sl| sl.tags.iter().any(|(k, _)| k == ANSWERS_TAG));
     if has_answers != state.answers {
         return redraw(s, index, state, questions);
     }
-    let texts: Vec<&str> = questions.iter().map(|q| state.on_slide(&q.text)).collect();
-    let answer_texts: Vec<&str> = questions.iter().map(|q| q.answer.as_str()).collect();
-    let mut targets = vec![(index, QUESTION_SHAPE, texts, TEXT)];
-    if has_answers {
-        targets.push((answers_at, ANSWER_SHAPE, answer_texts, ANSWER_TEXT));
+    let cells = question_cells(state, questions);
+    // The boxes by letter: (question, answer).
+    let ids: Option<Vec<(u64, Option<u64>)>> = {
+        let st = s.doc()?;
+        let sl = st.doc.slides.get(index).ok_or_else(|| bad("questions.rerollAll", "no such slide"))?;
+        let find = |name: String| sl.shapes.iter().find(|sh| sh.name == name && sh.xfrm.is_some()).map(|sh| u64::from(sh.id.0));
+        let count = |prefix: &str| sl.shapes.iter().filter(|sh| sh.name.starts_with(prefix)).count();
+        let answers_here = count(ANSWER_ON_SLIDE);
+        let expected = if state.inline { cells.len() } else { 0 };
+        if count(QUESTION_SHAPE) != cells.len() || answers_here != expected {
+            None
+        } else {
+            (0..cells.len())
+                .map(|i| {
+                    let q = find(format!("{QUESTION_SHAPE}{}", letter(i)))?;
+                    let a = if state.inline { Some(find(format!("{ANSWER_ON_SLIDE}{}", letter(i)))?) } else { None };
+                    Some((q, a))
+                })
+                .collect()
+        }
+    };
+    let Some(ids) = ids else { return redraw(s, index, state, questions) };
+    let (w, h) = slide_size(s)?;
+    let (grid, size) = layout(&cells, state.columns, w, h);
+    // Measuring text needs its slide to be the current one; the teacher's place is kept.
+    let was = s.doc()?.selection.slide;
+    s.execute("slide.go", &json!({"index": index}))?;
+    for (i, (c, (q, a))) in cells.iter().zip(&ids).enumerate() {
+        let old_size = s
+            .doc()?
+            .doc
+            .slides
+            .get(index)
+            .and_then(|sl| sl.shapes.iter().find(|sh| u64::from(sh.id.0) == *q))
+            .and_then(|sh| sh.text.as_ref()?.paragraphs.first()?.runs.first()?.props.size);
+        if only.is_some_and(|o| o != i) && old_size == Some(size) {
+            continue;
+        }
+        let x = shape_xfrm(s, index, *q).unwrap_or_default();
+        let qb = body(Some(&letter(i)), c.question, size, TEXT);
+        edit_shape(s, index, *q, |sh| sh.text = Some(qb))?;
+        if let (Some(a), Some(text)) = (a, &c.answer) {
+            let ab = body(None, text, size, ANSWER_ACCENT);
+            edit_shape(s, index, *a, |sh| sh.text = Some(ab))?;
+        }
+        // The cell starts where the teacher left the question; it is as wide as the grid's.
+        let cell = [x.x, x.y, grid.cell(i)[2].min(w - x.x).max(40.0), grid.cell(i)[3]];
+        place(s, index, *q, *a, cell)?;
+    }
+    if was != index {
+        s.execute("slide.go", &json!({"index": was}))?;
     }
     let tag = serde_json::to_string(state).map_err(|e| bad("questions.rerollAll", e.to_string()))?;
-    let complete = s.edit(|doc, _| {
-        // Check every box is there before changing any.
-        for (at, prefix, texts, _) in &targets {
-            let Some(sl) = doc.slides.get(*at) else { return Ok(false) };
-            for i in 0..texts.len() {
-                let name = format!("{prefix}{}", letter(i));
-                if !sl.shapes.iter().any(|sh| sh.name == name && sh.xfrm.is_some()) {
-                    return Ok(false);
-                }
-            }
-            let extra = sl.shapes.iter().filter(|sh| sh.name.starts_with(prefix)).count();
-            if extra != texts.len() {
-                return Ok(false);
-            }
-        }
-        for (at, prefix, texts, color) in &targets {
-            let Some(sl) = doc.slides.get_mut(*at) else { return Ok(false) };
-            let sl = Arc::make_mut(sl);
-            // The size that fits the smallest box, kept the same across the grid.
-            let (w, h) = sl
-                .shapes
-                .iter()
-                .filter(|sh| sh.name.starts_with(prefix))
-                .filter_map(|sh| sh.xfrm.as_ref())
-                .fold((f64::MAX, f64::MAX), |(w, h), x| (w.min(x.w), h.min(x.h)));
-            let grid = Grid { rows: 1, left: 0.0, top: 0.0, cell_w: w, cell_h: h, col_gap: 0.0, row_gap: 0.0 };
-            let size = grid.fit(texts);
-            for (i, t) in texts.iter().enumerate() {
-                let name = format!("{prefix}{}", letter(i));
-                if let Some(sh) = sl.shapes.iter_mut().find(|sh| sh.name == name) {
-                    let old = sh.text.as_ref().and_then(|b| b.paragraphs.first()).and_then(|p| p.runs.first()).and_then(|r| r.props.size);
-                    if only.is_none_or(|o| o == i) || old != Some(size) {
-                        sh.text = Some(body(&letter(i), t, size, color));
-                    }
-                }
-            }
-        }
-        if let Some(sl) = doc.slides.get_mut(index) {
-            let sl = Arc::make_mut(sl);
-            sl.tags.retain(|(k, _)| k != SET_TAG);
-            sl.tags.push((SET_TAG.to_string(), tag.clone()));
-        }
-        Ok(true)
-    })?;
-    if !complete {
-        return redraw(s, index, state, questions);
-    }
+    set_tag(s, index, SET_TAG, tag)?;
     s.execute("slide.notes", &json!({"text": notes(state, questions), "index": index}))?;
+    if has_answers {
+        s.execute("slide.delete", &json!({"index": answers_at}))?;
+        draw_answers_slide(s, state, questions, index)?;
+        s.execute("slide.go", &json!({"index": was.min(s.doc()?.doc.slides.len().saturating_sub(1))}))?;
+    }
     Ok(has_answers.then_some(answers_at))
 }
 

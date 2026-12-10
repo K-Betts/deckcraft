@@ -75,11 +75,11 @@ fn a_set_is_a_lettered_grid_of_its_skill_with_answers_in_the_notes_and_its_seeds
     let distinct: std::collections::HashSet<&String> = qs.iter().collect();
     assert_eq!(distinct.len(), qs.len(), "no question repeats: {qs:?}");
     let slide = &s.doc().unwrap().doc.slides[i];
-    for want in ["Set question a)", "Set question l)"] {
+    for want in ["Set question a)", "Set question h)"] {
         assert!(slide.shapes.iter().any(|sh| sh.name == want), "{want}");
     }
     let n = notes(&s, i);
-    assert!(n.starts_with("Answers:") && n.contains("l) ") && n.contains("Subtracting with negatives (Core)"), "{n}");
+    assert!(n.starts_with("Answers:") && n.contains("h) ") && n.contains("Subtracting with negatives (Core)"), "{n}");
     // Every answer in the notes is the template's own (checked) answer for the question shown.
     let bank = questions::parse(BANK).unwrap();
     let made = set_questions("t", &bank, &st).unwrap();
@@ -341,4 +341,159 @@ fn instructions_are_matched_whatever_their_case_and_punctuation() {
     assert_eq!(st.on_slide("work out: $1 + 2$"), "$1 + 2$");
     assert_eq!(st.on_slide("Calculate $1 + 2$"), "Calculate $1 + 2$");
     assert_eq!(st.full_text("Calculate 1 + 2"), "Calculate 1 + 2");
+}
+
+/// Reads `\frac{n}{d}`, `w\frac{n}{d}` or a whole number (an answer) as numerator and denominator.
+fn rational(t: &str) -> (i64, i64) {
+    let t = t.trim().trim_matches('$').trim();
+    let num = |s: &str| s.trim().parse::<i64>().unwrap_or_else(|_| panic!("not a number: {s:?} in {t:?}"));
+    match t.find("\\frac{") {
+        None => (num(t), 1),
+        Some(at) => {
+            let whole = if at == 0 { 0 } else { num(&t[..at]) };
+            let rest = &t[at + 6..];
+            let (n, rest) = rest.split_once("}{").unwrap();
+            let d = rest.trim_end_matches('}');
+            let (n, d) = (num(n), num(d));
+            (whole * d + n, d)
+        }
+    }
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 { a.abs() } else { gcd(b, a % b) }
+}
+
+/// The finer adding-fractions skills: every question made over many seeds has the right answer,
+/// in its simplest form, and keeps its skill's rule about the denominators.
+#[test]
+fn the_adding_fractions_steps_give_right_simplified_answers_and_keep_their_denominator_rule() {
+    let bank = Session::with_new().question_bank().unwrap();
+    let ids: Vec<&crate::template::Template> = bank.templates.iter().filter(|t| t.id.starts_with("y7s3-add-")).collect();
+    assert_eq!(ids.len(), 12, "three skills at support, core, stretch and exam style");
+    for t in ids {
+        for seed in 0..400u64 {
+            let q = t.instantiate(seed.wrapping_mul(2_654_435_761)).unwrap();
+            let parts: Vec<&str> = q.text.split('$').collect();
+            let ((a, p), (b, qd)) = (rational(parts[1]), rational(parts[3]));
+            let minus = parts[2].contains('−') || parts[2].contains('-');
+            let (n, d) = if minus { (a * qd - b * p, p * qd) } else { (a * qd + b * p, p * qd) };
+            let g = gcd(n, d);
+            let want = (n / g, d / g);
+            let (an, ad) = rational(&q.answer);
+            assert_eq!((an, ad), want, "{}: {} = {}", t.id, q.text, q.answer);
+            assert_eq!(gcd(an, ad), 1, "{} simplest form: {}", t.id, q.answer);
+            assert!(an > 0, "{}: a positive answer: {}", t.id, q.answer);
+            if q.answer.contains("\\frac") && !q.answer.trim_start_matches('$').starts_with("\\frac") {
+                let frac_part = q.answer.split("\\frac{").nth(1).unwrap();
+                let (fn_, fd) = frac_part.trim_end_matches(['}', '$']).split_once("}{").unwrap();
+                assert!(fn_.parse::<i64>().unwrap() < fd.parse::<i64>().unwrap(), "a proper mixed number: {}", q.answer);
+            }
+            assert!(gcd(a, p) == 1 && gcd(b, qd) == 1, "{}: fractions in lowest terms: {}", t.id, q.text);
+            let (lo, hi) = (p.min(qd), p.max(qd));
+            if t.id.contains("same") {
+                assert_eq!(p, qd, "{}", q.text);
+            } else if t.id.contains("multiple") {
+                assert!(lo != hi && hi % lo == 0, "one denominator a multiple of the other: {}", q.text);
+            } else {
+                assert!(hi % lo != 0, "neither denominator a multiple of the other: {}", q.text);
+            }
+        }
+    }
+}
+
+#[test]
+fn typing_a_skill_finds_it_and_a_fraction_example_finds_the_related_denominators() {
+    let s = Session::with_new();
+    let bank = s.question_bank().unwrap();
+    let top = |q: &str| search_skills(&bank, q, 5).into_iter().map(|h| h.skill.name).collect::<Vec<_>>();
+    assert_eq!(top("add fractions same denominator").first().map(String::as_str), Some("Add fractions with the same denominator"));
+    assert_eq!(top("adding fractions with the same denom").first().map(String::as_str), Some("Add fractions with the same denominator"));
+    assert_eq!(top("1/3 and 1/6").first().map(String::as_str), Some("Add fractions where one denominator is a multiple of the other"));
+    assert_eq!(
+        top("add fractions like 1/3 and 1/6").first().map(String::as_str),
+        Some("Add fractions where one denominator is a multiple of the other")
+    );
+    assert_eq!(top("2/7 + 3/7").first().map(String::as_str), Some("Add fractions with the same denominator"));
+    assert_eq!(
+        top("add fractions denominators with a multiple of each other").first().map(String::as_str),
+        Some("Add fractions where one denominator is a multiple of the other")
+    );
+    assert_eq!(top("sum of 2/5 and 1/3").first().map(String::as_str), Some("Add fractions with different denominators"));
+    assert!(top("zzqx").is_empty());
+}
+
+#[test]
+fn insert_set_can_take_the_words_a_teacher_types() {
+    let mut s = session();
+    let r = s.execute("questions.insertSet", &json!({"search": "add fractions 1/3 and 1/6", "count": 4, "seed": 2})).unwrap();
+    let i = r["index"].as_u64().unwrap() as usize;
+    let st = state(&s, i);
+    assert!(st.items.iter().all(|it| it.template.starts_with("y7s3-add-multiple")), "{:?}", st.items);
+    assert!(s.execute("questions.insertSet", &json!({"search": "zzqx"})).is_err());
+}
+
+/// The ids of the answer boxes on a set's slide, a) first, and the shapes its click animations
+/// show, in order.
+fn answers_and_clicks(s: &Session, i: usize) -> (Vec<u32>, Vec<u32>) {
+    let sl = &s.doc().unwrap().doc.slides[i];
+    let mut answers: Vec<(&str, u32)> =
+        sl.shapes.iter().filter(|sh| sh.name.starts_with(ANSWER_ON_SLIDE)).map(|sh| (sh.name.as_str(), sh.id.0)).collect();
+    answers.sort();
+    let clicks = sl.animations.iter().filter(|a| a.start == deckcraft_model::AnimStart::OnClick).map(|a| a.shape.0).collect();
+    (answers.into_iter().map(|(_, id)| id).collect(), clicks)
+}
+
+#[test]
+fn each_answer_sits_after_its_question_and_appears_on_a_click_in_order() {
+    let mut s = session();
+    let i = insert(&mut s, json!({"skill": FRAC, "count": 6}));
+    let (answers, clicks) = answers_and_clicks(&s, i);
+    assert_eq!(answers.len(), 6);
+    assert_eq!(clicks, answers, "one click per answer, a) first");
+    let sl = s.doc().unwrap().doc.slides[i].clone();
+    let bank = questions::parse(BANK).unwrap();
+    let made = set_questions("t", &bank, &state(&s, i)).unwrap();
+    for (k, q) in made.iter().enumerate() {
+        let qb = sl.shapes.iter().find(|sh| sh.name == format!("{QUESTION_SHAPE}{}", letter(k))).unwrap();
+        let ab = sl.shapes.iter().find(|sh| sh.name == format!("{ANSWER_ON_SLIDE}{}", letter(k))).unwrap();
+        let (qx, ax) = (qb.xfrm.unwrap(), ab.xfrm.unwrap());
+        assert!(ax.x >= qx.x + qx.w - 3.0, "{k}: the answer comes after the question");
+        assert!((ax.y - qx.y).abs() < 0.5, "{k}: on the same line");
+        let text = ab.text.as_ref().unwrap().paragraphs[0].text();
+        assert!(text.starts_with("= "), "{k}: {text}");
+        assert_eq!(answer_after(&q.text, &q.answer), format!("= {}", q.answer));
+    }
+    // A reroll keeps the same boxes, so the animations stay; one Undo brings all back.
+    let before = shown(&s, i);
+    s.execute("questions.rerollAll", &p(json!({"index": i, "seed": 41}))).unwrap();
+    assert_ne!(shown(&s, i), before);
+    assert_eq!(answers_and_clicks(&s, i), (answers.clone(), answers.clone()));
+    s.execute("questions.rerollOne", &p(json!({"index": i, "item": 3, "seed": 5}))).unwrap();
+    assert_eq!(answers_and_clicks(&s, i).1, answers);
+    s.execute("edit.undo", &json!({})).unwrap();
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(shown(&s, i), before);
+
+    // The click animations are kept in the .pptx.
+    let bytes = crate::cmd::file::save_bytes(&s.doc().unwrap().doc, "pptx").unwrap();
+    let back = deckcraft_pptx::import(&bytes).unwrap();
+    let sl = back.slides.iter().find(|sl| SetState::of(sl).is_some()).unwrap();
+    assert_eq!(sl.animations.iter().filter(|a| a.start == deckcraft_model::AnimStart::OnClick).count(), 6);
+}
+
+#[test]
+fn the_answer_follows_the_question_as_a_sum_or_a_statement() {
+    assert_eq!(answer_after("$3 - 5$", "$-2$"), "= $-2$");
+    assert_eq!(answer_after("Work out $1 + 2$", "$3$"), "= $3$");
+    assert_eq!(answer_after("Solve $2x = 6$", "$x = 3$"), "$x = 3$");
+    assert_eq!(answer_after("Simplify $2x + 3x$", "$5x$"), "= $5x$");
+    assert_eq!(answer_after("Write 0.5 as a fraction", "$\\frac{1}{2}$"), "$\\frac{1}{2}$");
+}
+
+#[test]
+fn a_mixed_number_in_the_notes_keeps_its_whole_part_apart() {
+    assert_eq!(notes_text("$1\\frac{1}{4}$"), "1 1/4");
+    assert_eq!(notes_text("$\\frac{9}{16}$"), "9/16");
+    assert_eq!(notes_text("$12\\frac{3}{5}$"), "12 3/5");
 }

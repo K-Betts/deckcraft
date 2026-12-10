@@ -29,6 +29,7 @@ pub mod maths_tools;
 pub mod packs;
 pub mod published;
 pub mod question_source;
+pub(crate) mod reroll_overlay;
 pub mod shape_snap;
 pub mod teacher_overlay;
 pub mod update_ui;

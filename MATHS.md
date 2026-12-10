@@ -149,6 +149,11 @@ have a new set of similar questions" (branch `feat/question-set-reroll`).
 - **Only template questions** (new numbers each time) and none that need a figure can be in a set.
 - **Exam questions**: the pane's Another question keeps the slide's strand, skill and tier.
 - **Practice Questions and Exam Question dialogs stay** for now; the pane may replace them later.
+- **v2 (owner's flow):** Insert › Questions is a type-a-skill dialog (default 8 questions). Each
+  answer is on the slide after its question and appears on a click; the old answers slide stays as
+  an option in the pane. The slide's Reroll button shows while editing, and in the show when the
+  pointer moves (like the practice bar), so it does not sit on the board all lesson. A statement
+  answer ("x = 3") stands apart from its question; a sum's answer follows "= ".
 
 ## Tidy writing: decisions still open (owner)
 
