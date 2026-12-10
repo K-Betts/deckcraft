@@ -154,13 +154,23 @@ fn free_stretches(ui: &Ui, own: &[egui::Id]) -> Vec<egui::Rect> {
 
 fn controls(app: &mut SlideApp, ui: &mut Ui, env: &Env, words: &StatusWords, document: Size, compact: bool) {
     // PLAN: plan error: ribbon-w3 must publish checked view.notes and view.pane {pane: comments, toggle: true} states
-    if !compact {
-        ToggleButton::command("view.notes").label(words.notes.clone()).icon(Icon::NotesSmall.id()).show(ui);
-    }
-    ToggleButton::command(CommandRef::with_params("view.pane", json!({"pane": "comments", "toggle": true})))
-        .label(words.comments.clone())
-        .icon(Icon::CommentsSmall.id())
-        .show(ui);
+    // Notes and Comments are flat, as the bar's icon buttons are, not outlined pills; "on" is the accent's soft fill
+    // (the theme gives it no edge).
+    with_env(
+        ui,
+        |scope| {
+            scope.values.set(craft::ui::buttons::ControlPlace::Ribbon);
+        },
+        |ui| {
+            if !compact {
+                ToggleButton::command("view.notes").label(words.notes.clone()).icon(Icon::NotesSmall.id()).show(ui);
+            }
+            ToggleButton::command(CommandRef::with_params("view.pane", json!({"pane": "comments", "toggle": true})))
+                .label(words.comments.clone())
+                .icon(Icon::CommentsSmall.id())
+                .show(ui);
+        },
+    );
     Divider::vertical().show(ui);
     let entries = [
         Entry::new(ViewMode::Normal, words.normal.clone()).icon(Icon::ViewNormalSmall.id()),

@@ -26,6 +26,11 @@ Mockups (private canvas, direction A): https://claude.ai/artifact/VUQnDJTy7f7qU6
 
 Light is the default; dark is the same system, darker.
 
+The colours live twice, kept equal by a test (`fresh_paper_matches_the_tokens`): `Tokens` in
+`crates/ui-egui/src/theme.rs` for the app's own painting, and `crates/ui-egui/src/theme/fresh-paper.json`, the
+framework theme that colours the chrome the framework draws (title bar, ribbon, panes, status bar, dialogs). Change
+both together.
+
 | Token | Light | Dark | Used for |
 |---|---|---|---|
 | `chrome` | `#F6F7F9` | `#16181D` | Window background, title bar, side panes |

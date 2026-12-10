@@ -279,6 +279,21 @@ pub fn app_sizes() -> std::sync::Arc<craft::theme::AppSizes> {
     SIZES.clone()
 }
 
+/// The maths edition's theme, "Fresh Paper" (`theme/fresh-paper.json`): [`Tokens::light`] and [`Tokens::dark`] as the
+/// framework's colour pins. `None` (with a log line) when the format rejects the file, which leaves the suite theme;
+/// the test `fresh_paper_matches_the_tokens` keeps that from shipping.
+pub fn fresh_paper() -> Option<std::sync::Arc<craft::theme::ThemeDef>> {
+    static THEME: std::sync::LazyLock<Option<std::sync::Arc<craft::theme::ThemeDef>>> =
+        std::sync::LazyLock::new(|| match craft::theme::format::parse(include_bytes!("theme/fresh-paper.json")) {
+            Ok(file) => Some(std::sync::Arc::new(file.theme)),
+            Err(e) => {
+                log::warn!("theme/fresh-paper.json: {e:?}");
+                None
+            }
+        });
+    THEME.clone()
+}
+
 /// The app's root values before the frame's own: [`RootEnv`](craft::ui::runtime::env::RootEnv) with DeckCraft's sizes,
 /// and number fields that write their number and unit as one run at their start, to two decimals ("1.39″", "0.75 pt")
 /// and whole percents, as the old app's fields did. Value menus (Zoom, Change Colors, Paste) mark their current value
@@ -286,8 +301,12 @@ pub fn app_sizes() -> std::sync::Arc<craft::theme::AppSizes> {
 pub fn root_env() -> craft::ui::runtime::env::RootEnv {
     let mut root = craft::ui::runtime::env::RootEnv::new();
     root.sizes = app_sizes();
-    // The maths edition's one accent, cobalt, in place of the suite theme's.
-    root = root.accent(Some(craft::theme::Rgba::rgb(0x2B, 0x59, 0xFF)));
+    // The maths edition's own look, "Fresh Paper" (cool airy neutrals, one cobalt accent), in place of the suite
+    // theme's grey section for DeckCraft. Its file holds the same colours as [`Tokens`], so the framework's chrome and
+    // the app's own painting agree.
+    if let Some(theme) = fresh_paper() {
+        root = root.library_theme(theme);
+    }
     root.values.set(craft::ui::text::NumberLook::Inline);
     root.values.set(craft::ui::text::NumberPrecision::Hundredths);
     root.values.set(craft::ui::runtime::env::InchSpelling::Mark);
@@ -513,6 +532,46 @@ mod tests {
         for (c, size, ink) in drawn("\u{2013}\u{2014}-_\u{2026}\u{2022}\u{00b7}\u{2018}\u{2019}\u{201c}\u{201d}=~") {
             assert!(ink, "{c:?} ({:04X}) draws nothing at {size} px", c as u32);
         }
+    }
+
+    /// The framework's chrome draws from `theme/fresh-paper.json` and the app's own painting from [`Tokens`]: the file
+    /// must parse, and its surfaces, text, lines and accent must be the tokens' colours in both modes, or the ribbon,
+    /// panes and dialogs would drift from the rest of the window.
+    #[test]
+    fn fresh_paper_matches_the_tokens() {
+        use craft::theme::{Appearance, Contrast, Mode, Size, TextSize};
+        let theme = super::fresh_paper().expect("theme/fresh-paper.json parses");
+        assert_eq!(theme.id.as_str(), "deckcraft.fresh-paper");
+        let rgb = |c: craft::theme::Rgba| Color32::from_rgb(c.0[0], c.0[1], c.0[2]);
+        for (mode, t) in [(Mode::Light, Tokens::light()), (Mode::Dark, Tokens::dark())] {
+            let appearance =
+                Appearance { mode, contrast: Contrast::Standard, size: Size::Compact, text_size: TextSize::Small, reduced_motion: false };
+            let c = craft::theme::resolve(&theme, appearance, None).tokens.color;
+            let pairs = [
+                ("surface.chrome", c.surface.chrome, t.chrome),
+                ("surface.panel", c.surface.panel, t.chrome),
+                ("surface.canvas", c.surface.canvas, t.canvas),
+                ("surface.raised", c.surface.raised, t.card),
+                ("text.normal", c.text.normal, t.text),
+                ("text.muted", c.text.muted, t.text_dim),
+                ("text.faint", c.text.faint, t.text_faint),
+                ("line.border", c.line.border, t.border),
+                ("line.divider", c.line.divider, t.separator),
+                ("state.hover", c.state.hover, t.hover),
+                ("state.selected", c.state.selected, t.selected),
+                ("accent.solid", c.accent.solid, t.accent),
+                ("text.on_accent", c.text.on_accent, t.accent_text),
+            ];
+            for (name, theirs, ours) in pairs {
+                assert_eq!(rgb(theirs), ours, "{mode:?}: {name}");
+            }
+        }
+    }
+
+    /// The root resolves the app's own theme, not the suite theme's grey section.
+    #[test]
+    fn the_root_env_uses_fresh_paper() {
+        assert_eq!(super::root_env().theme_id().as_str(), "deckcraft.fresh-paper");
     }
 
     /// A path or value the size sets reject would make the app fall back to the suite's sizes with only a log line.

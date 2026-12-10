@@ -7,7 +7,7 @@ use craft::ui::menu::MenuItem;
 use craft::ui::runtime::commands;
 use deckcraft_engine::Target;
 use deckcraft_model::ShapeKind;
-use egui::Ui;
+use egui::{Rect, Ui};
 use serde_json::{Value, json};
 
 use crate::SlideApp;
@@ -202,15 +202,17 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     let qat_items = app.ui.qat.clone();
     let mut pick = None;
     let mut menu = |ui: &mut Ui, request: &RibbonMenuRequest, cx: &mut BodyCx<'_>| qat_menu(ui, request, cx, &qat_items, &mut pick);
-    let pill = mac_look::reserve(ui);
+    let slots = mac_look::reserve(ui);
     // The Mac-style ribbon: untitled groups on one raised card, the shown tab as a pill (`mac_look`). Menu arrows stay
     // the small filled triangles (`arrow`): the framework draws a folded group's menu mark only with them, and they
-    // take less room than the stroked chevron, so more groups keep their labels at laptop widths.
+    // take less room than the stroked chevron, so more groups keep their labels at laptop widths. Tabs at rest are in
+    // the muted ink and the shown one in the accent, as the design system's tabs are.
+    let mut look =
+        RibbonLook::new(30, 17).tabs(mac_look::UNDERLINE).row(22).arrow(10).one_line(8).body(RibbonBody::Card).untitled().fit(RibbonFit::Reduce);
+    look.tab_ink = false;
     let output = Ribbon::new("Ribbon", &tabs, Bind::given(current))
         .id(ribbon_id())
-        .look(
-            RibbonLook::new(30, 17).tabs(mac_look::UNDERLINE).row(22).arrow(10).one_line(8).body(RibbonBody::Card).untitled().fit(RibbonFit::Reduce),
-        )
+        .look(look)
         .minimised(Bind::bound(&mut collapsed))
         .context_menu(&mut menu)
         .show(ui, |row, key| match key {
@@ -236,7 +238,8 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             TabKey::Tab("Notes Master") => notes_master(app, row),
             TabKey::File | TabKey::Tab(_) => {}
         });
-    mac_look::finish(ui, pill, &output, &current);
+    let room = Rect::from_x_y_ranges(ui.max_rect().x_range(), ui.min_rect().y_range());
+    mac_look::finish(ui, slots, &output, &current, room, !collapsed);
     if collapsed != app.ui.ribbon_collapsed {
         app.ui.ribbon_collapsed = collapsed;
     }
