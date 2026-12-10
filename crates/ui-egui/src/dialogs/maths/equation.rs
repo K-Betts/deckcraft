@@ -11,6 +11,7 @@ use crate::theme::{self, Tokens};
 
 /// One button on the Equation palette: a picture, its name, and the text it types.
 struct Piece {
+    /// The picture on its button. `^` raises and `_` lowers the next letter (the UI font has no raised or lowered letters of its own).
     glyph: &'static str,
     name: &'static str,
     /// What it types; `□` is a box to fill in.
@@ -29,11 +30,11 @@ const fn script(glyph: &'static str, name: &'static str, typed: &'static str) ->
 
 const STRUCTURES: [Piece; 11] = [
     piece("a⁄b", "Fraction", "(□)/(□)"),
-    script("x²", "Squared", "^2"),
-    script("xⁿ", "Power", "^(□)"),
-    script("xₙ", "Subscript", "_(□)"),
+    script("x^2", "Squared", "^2"),
+    script("x^n", "Power", "^(□)"),
+    script("x_n", "Subscript", "_(□)"),
     piece("√", "Square root", "sqrt(□)"),
-    piece("ⁿ√", "Root", "sqrt[□](□)"),
+    piece("^n√", "Root", "sqrt[□](□)"),
     piece("( )", "Brackets", "(□)"),
     piece("|x|", "Absolute value", "|□|"),
     piece("∑", "Sum", "∑_(□)^(□) □"),
@@ -48,6 +49,27 @@ const GREEK: &str = "α β γ δ ε θ λ μ π ρ σ τ φ ω Δ Σ Θ Φ Ω";
 
 const EXAMPLES: [(&str, &str); 3] =
     [("Pythagoras", "a^2+b^2=c^2"), ("Quadratic formula", "x=(-b+-sqrt(b^2-4ac))/(2a)"), ("Area of a circle", "A=pi r^2")];
+
+/// A button's picture as text: `^n` and `_n` set the next letter small, raised or lowered.
+fn glyph_job(glyph: &str, size: f32, colour: egui::Color32) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    let mut job = LayoutJob::default();
+    let mut shift = None;
+    for c in glyph.chars() {
+        match c {
+            '^' | '_' => shift = Some(c),
+            _ => {
+                let (px, valign) = match shift.take() {
+                    Some('^') => (size * 0.62, egui::Align::TOP),
+                    Some(_) => (size * 0.62, egui::Align::BOTTOM),
+                    None => (size, egui::Align::Center),
+                };
+                job.append(&c.to_string(), 0.0, TextFormat { font_id: theme::font(px), color: colour, valign, ..Default::default() });
+            }
+        }
+    }
+    job
+}
 
 fn char_to_byte(s: &str, chars: usize) -> usize {
     s.char_indices().nth(chars).map_or(s.len(), |(b, _)| b)
@@ -177,8 +199,14 @@ pub(super) fn equation_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -
                 for p in &STRUCTURES {
                     ui.vertical(|ui| {
                         ui.set_width(62.0);
-                        let b = egui::Button::new(egui::RichText::new(p.glyph).size(20.0)).min_size(vec2(60.0, 38.0));
-                        if ui.add(b).on_hover_text(p.name).clicked() {
+                        let b = egui::Button::new(glyph_job(p.glyph, 21.0, t.text))
+                            .fill(t.card)
+                            .stroke(Stroke::new(1.0, t.border))
+                            .corner_radius(8.0)
+                            .min_size(vec2(60.0, 40.0));
+                        let resp = ui.add(b);
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, p.name));
+                        if resp.on_hover_text(p.name).clicked() {
                             type_into(&ctx, id, &mut text, p);
                         }
                         ui.label(egui::RichText::new(p.name).size(10.5).color(t.text_dim));

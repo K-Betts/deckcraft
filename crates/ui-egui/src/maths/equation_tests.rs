@@ -58,7 +58,7 @@ fn the_field_is_ready_to_type_in_and_the_picture_follows() {
 #[test]
 fn a_button_types_boxes_and_tab_moves_between_them() {
     let mut h = harness();
-    h.get_by_label("a⁄b").click();
+    h.get_all_by_label("Fraction").next().unwrap().click();
     h.run_steps(3);
     assert_eq!(typed(&h), "(□)/(□)");
     type_text(&mut h, "1");
@@ -72,10 +72,10 @@ fn a_button_types_boxes_and_tab_moves_between_them() {
 fn a_power_goes_on_what_was_just_typed() {
     let mut h = harness();
     type_text(&mut h, "x");
-    h.get_by_label("x²").click();
+    h.get_all_by_label("Squared").next().unwrap().click();
     h.run_steps(3);
     assert_eq!(typed(&h), "x^2");
-    h.get_by_label("xⁿ").click();
+    h.get_all_by_label("Power").next().unwrap().click();
     h.run_steps(3);
     assert_eq!(typed(&h), "x^2^(□)");
 }
@@ -83,7 +83,7 @@ fn a_power_goes_on_what_was_just_typed() {
 #[test]
 fn insert_waits_for_the_boxes_then_puts_a_real_equation_on_the_slide() {
     let mut h = harness();
-    h.get_by_label("a⁄b").click();
+    h.get_all_by_label("Fraction").next().unwrap().click();
     h.run_steps(3);
     assert!(h.state().maths.dialog.is_some());
     assert!(h.get_all_by_label("Insert").last().unwrap().accesskit_node().is_disabled(), "boxes left empty: Insert is off");
