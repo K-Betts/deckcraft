@@ -258,8 +258,9 @@ fn grid(n: usize) -> (usize, f64) {
     }
 }
 
-/// Draws the slide for `state` at index `at` and returns its index.
-fn draw_slide(s: &mut Session, state: &State, at: usize) -> Result<usize> {
+/// Draws the slide for `state` at index `at` and returns its index (also the answers slide,
+/// `maths_catalog`).
+pub(super) fn draw_slide(s: &mut Session, state: &State, at: usize) -> Result<usize> {
     s.execute("slide.new", &json!({"layout": "titleOnly", "title": &state.title, "at": at}))?;
     let index = s.doc()?.selection.slide;
     s.execute("slide.rename", &json!({"name": &state.title, "index": index}))?;

@@ -39,10 +39,11 @@ pub const APP_NAME: &str = "DeckCraft";
 pub const APP_EXE: &str = "deckcraft";
 pub use crate::headless::{FOLDERS_METHOD, NEEDS_WINDOW};
 
-/// Whether the person lets agents use DeckCraft now: with the suite's `AI-MCP` flag, the
-/// launcher's switch. DeckCraft had no agent consent of its own before the switch, so without the
-/// flag agents get a session without a window.
-pub fn allowed_now() -> bool {
+/// Whether the person lets agents use DeckCraft now, upstream's rule: with the suite's `AI-MCP`
+/// flag, the launcher's switch; without it no consent, so agents get a session without a window.
+/// The maths edition's CLI replaces it ([`LiveConfig::allowed`]) with one that also reads the
+/// app's own switch in the settings folder (`agent_settings::allowed_now`).
+pub fn allowed_now(_config_dir: &Path) -> bool {
     shared::agents_allowed(shared::mcp_flag(), shared::launcher_allows(LAUNCHER_APP_ID), false)
 }
 
@@ -198,13 +199,21 @@ pub struct LiveConfig {
     /// Starts the app; `None` when this install can't.
     pub launch: Option<shared::LaunchFn>,
     pub launch_timeout: Duration,
-    /// Whether agents may use the app now ([`allowed_now`]); tests replace it.
-    pub allowed: fn() -> bool,
+    /// Whether agents may use the app now, given its settings folder ([`allowed_now`]); the CLI
+    /// adds the app's own switch, tests replace it.
+    pub allowed: fn(&Path) -> bool,
     /// The default agent folder for an empty folder setting; tests replace it.
     pub default_folder: Option<PathBuf>,
     /// Makes each new headless session.
     pub headless: HeadlessMaker,
+    /// While agents aren't allowed, every tool call is refused with [`SWITCHED_OFF`] instead of
+    /// running without a window (the maths edition: AI apps get nothing until the teacher switches
+    /// them on). Off by default, as upstream.
+    pub refuse_when_off: bool,
 }
+
+/// What a tool call answers while *Let AI apps use DeckCraft* is off ([`LiveConfig::refuse_when_off`]).
+pub const SWITCHED_OFF: &str = "DeckCraft doesn't let AI apps in at the moment. Ask the teacher to open DeckCraft › Preferences › AI Integrations and turn on \"Let AI apps use DeckCraft\", then try again.";
 
 impl LiveConfig {
     /// The settings in `config_dir` as `read_settings` reads them, the launcher's switch, the
@@ -219,6 +228,7 @@ impl LiveConfig {
             allowed: allowed_now,
             default_folder: craft::control::agents::default_folder(APP_NAME),
             headless: Box::new(|roots| Headless::with_document().with_automation_roots(roots)),
+            refuse_when_off: false,
         }
     }
 }
@@ -231,12 +241,14 @@ pub struct LiveBackend {
     config_dir: PathBuf,
     read_settings: fn(&Path) -> AgentSettings,
     default_folder: Option<PathBuf>,
+    /// [`LiveConfig::refuse_when_off`] with [`LiveConfig::allowed`].
+    refuse_when_off: Option<fn(&Path) -> bool>,
 }
 
 impl LiveBackend {
     pub fn new(cfg: LiveConfig) -> Self {
-        let LiveConfig { config_dir, read_settings, when_closed, launch, launch_timeout, allowed, default_folder, headless } = cfg;
-        let consent = move |dir: &Path| Consent::new(allowed(), read_settings(dir));
+        let LiveConfig { config_dir, read_settings, when_closed, launch, launch_timeout, allowed, default_folder, headless, refuse_when_off } = cfg;
+        let consent = move |dir: &Path| Consent::new(allowed(dir), read_settings(dir));
         let connect = |w: &shared::Window| -> Result<SharedWindow, String> {
             let mut window = Window::new(w.port, w.token.clone());
             window.connect()?;
@@ -246,7 +258,7 @@ impl LiveBackend {
         let make_headless = move |wanted: &HeadlessFolders| -> Result<SharedHeadless, String> {
             // No folders: unconfined only for plain `mcp` as it always ran, with agents not let in.
             // A session for agents the person let in that has no agent folder may use no files.
-            let agents_in = || allowed() && read_settings(&settings_dir).allow_agent_control;
+            let agents_in = || allowed(&settings_dir) && read_settings(&settings_dir).allow_agent_control;
             let roots = if wanted.read.is_empty() && wanted.write.is_none() {
                 agents_in().then(AutomationRoots::none)
             } else {
@@ -260,7 +272,8 @@ impl LiveBackend {
         shared_cfg.launch = launch;
         shared_cfg.launch_timeout = launch_timeout;
         shared_cfg.default_folder = default_folder.clone();
-        Self { live: shared::Live::new(shared_cfg), config_dir, read_settings, default_folder }
+        let refuse_when_off = refuse_when_off.then_some(allowed);
+        Self { live: shared::Live::new(shared_cfg), config_dir, read_settings, default_folder, refuse_when_off }
     }
 
     /// The folders the open window lets agents use, as the window opens them.
@@ -271,6 +284,11 @@ impl LiveBackend {
 
 impl Backend for LiveBackend {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        if let Some(allowed) = self.refuse_when_off
+            && !(allowed(&self.config_dir) && (self.read_settings)(&self.config_dir).allow_agent_control)
+        {
+            return Err(SWITCHED_OFF.into());
+        }
         match self.live.resolve()? {
             Route::Window(_) if method == FOLDERS_METHOD => Ok(self.window_folders()),
             Route::Window(w) => w.lock().unwrap_or_else(PoisonError::into_inner).call(method, params),
@@ -279,11 +297,14 @@ impl Backend for LiveBackend {
     }
 
     fn has_ui(&self) -> bool {
+        if self.refuse_when_off.is_some_and(|allowed| !allowed(&self.config_dir)) {
+            return false;
+        }
         matches!(self.live.resolve(), Ok(Route::Window(_)))
     }
 
     fn describe(&self) -> String {
-        "the open DeckCraft window while AI agents may use it (ArtCraft Launcher › Settings › AI agents), otherwise a session without a window".into()
+        "the open DeckCraft window while AI apps may use it (DeckCraft › Preferences › AI Integrations › Let AI apps use DeckCraft), otherwise a session without a window".into()
     }
 }
 

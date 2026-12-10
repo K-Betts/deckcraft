@@ -24,7 +24,19 @@ fn tmpdir(tag: &str) -> PathBuf {
 /// Send `calls` (tool name, arguments) to `deckcraft-cli mcp <args>`; returns whether it exited
 /// cleanly, its stderr, and the stdout lines after `initialize`, one per call.
 fn mcp_session(args: &[&str], calls: &[(&str, Value)]) -> (bool, String, Vec<Value>) {
-    let mut child = bin().arg("mcp").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // A settings folder of its own: never the person's (where AI apps may be switched on).
+    let home = std::env::temp_dir().join(format!("dc-cli-mcp-home-{}", std::process::id()));
+    let mut child = bin()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("APPDATA", home.join("AppData"))
+        .arg("mcp")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     {
         let stdin = child.stdin.as_mut().unwrap();
         writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#).unwrap();
@@ -80,8 +92,14 @@ fn mcp_automation_roots_confine_the_server() {
     assert_eq!(replies[1]["result"]["isError"], true);
     assert!(text(&replies[1]).contains("write authority is absent"), "{}", text(&replies[1]));
 
-    // No flags: nothing is confined.
+    // No flags, with Let AI apps use DeckCraft off (the default): the maths edition gives AI apps
+    // nothing, not an unconfined session without a window.
     let (success, _, replies) = mcp_session(&[], &calls[1..2]);
+    assert!(success);
+    assert_eq!(replies[0]["result"]["isError"], true, "{}", replies[0]);
+    assert!(text(&replies[0]).contains("Let AI apps use DeckCraft"), "{}", text(&replies[0]));
+    // `--headless` without flags: nothing is confined.
+    let (success, _, replies) = mcp_session(&["--headless"], &calls[1..2]);
     assert!(success);
     assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
     let _ = std::fs::remove_dir_all(base);

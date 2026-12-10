@@ -1,5 +1,7 @@
-//! Agents in the open window: while the ArtCraft Launcher's *Settings › AI agents* switch names
-//! DeckCraft, the window serves its control channel to agents on loopback.
+//! Agents in the open window: while *Preferences › AI Integrations › Let AI apps use DeckCraft* is
+//! on (the maths edition's own switch; off by default), or the ArtCraft Launcher's *Settings › AI
+//! agents* switch names DeckCraft when the suite's `AI-MCP` flag is on, the window serves its
+//! control channel to agents on loopback.
 //!
 //! The switch, the control server, its token and the connection file `deckcraft-cli mcp` finds the
 //! window by are the framework's (`craft::automation::agents::AgentSwitch` and `AgentLink`).
@@ -10,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use craft::automation::agents::{AgentLink, AgentLinkStatus, AgentSettings, AgentSwitch, LinkProblem};
 use craft::automation::control::ControlChannel;
@@ -30,6 +33,14 @@ pub const PAGE_TITLE: &str = "AI Integrations";
 
 /// Saves the agent settings where `deckcraft-cli mcp` reads them; `Err` says why it couldn't.
 pub type SaveFn = Box<dyn Fn(&AgentSettings) -> Result<(), String>>;
+/// Saves the maths edition's switch (*Let AI apps use DeckCraft*) where `deckcraft-cli mcp` reads it.
+pub type SaveSwitchFn = Box<dyn Fn(bool) -> Result<(), String>>;
+
+/// How long after its last request an AI app counts as connected in Preferences.
+pub const CONNECTED_FOR: Duration = Duration::from_secs(120);
+
+pub(crate) mod page;
+pub mod setup;
 
 /// The agents link of the open window.
 pub struct Agents {
@@ -41,6 +52,13 @@ pub struct Agents {
     settings: AgentSettings,
     save: SaveFn,
     default_folder: Option<PathBuf>,
+    /// The maths edition's switch: lets agents in without the launcher (off by default).
+    own: bool,
+    save_own: Option<SaveSwitchFn>,
+    /// When an agent's request last reached the window, for the "an app is connected" status.
+    last_request: Option<Instant>,
+    /// The `deckcraft-cli` beside this app, which AI apps run (`deckcraft-cli mcp`).
+    cli: Option<PathBuf>,
 }
 
 impl Agents {
@@ -55,7 +73,52 @@ impl Agents {
             settings,
             save,
             default_folder: craft::control::agents::default_folder(APP_NAME),
+            own: false,
+            save_own: None,
+            last_request: None,
+            cli: None,
         }
+    }
+
+    /// The maths edition's own switch, saved as `on`, with `save` storing a change (`app.agents
+    /// {letAiApps}`). Without it the switch stays off and can't be changed.
+    pub fn with_own_switch(mut self, on: bool, save: SaveSwitchFn) -> Self {
+        self.own = on;
+        self.save_own = Some(save);
+        self
+    }
+
+    /// `cli` is the `deckcraft-cli` AI apps run, for the setup Preferences copies (`app.aiSetup`).
+    pub fn with_cli(mut self, cli: Option<PathBuf>) -> Self {
+        self.cli = cli;
+        self
+    }
+
+    /// The `deckcraft-cli` AI apps run, when this install has one.
+    pub fn cli(&self) -> Option<&Path> {
+        self.cli.as_deref()
+    }
+
+    /// Whether *Let AI apps use DeckCraft* is on.
+    pub fn own_switch(&self) -> bool {
+        self.own
+    }
+
+    /// An agent's request reached the window now.
+    pub(crate) fn note_request(&mut self) {
+        self.last_request = Some(Instant::now());
+    }
+
+    /// How long ago an agent's request last reached the window, while that is recent enough to
+    /// count as connected ([`CONNECTED_FOR`]) and the link still listens.
+    pub fn connected_since(&self) -> Option<Duration> {
+        self.status().port?;
+        self.last_request.map(|t| t.elapsed()).filter(|d| *d <= CONNECTED_FOR)
+    }
+
+    /// The folders agents may open from and save to (the default folder for an empty setting).
+    pub fn folders(&self) -> craft::control::agents::AgentFolders {
+        self.settings.folders_with(self.default_folder.as_deref())
     }
 
     /// The window was started with `--control`, listening on `port` (none when it couldn't): that
@@ -89,10 +152,21 @@ impl Agents {
         self.switch.mcp_flag()
     }
 
-    /// Whether the launcher's switch lets agents use DeckCraft now.
+    /// Whether agents may use DeckCraft now: with the suite's `AI-MCP` flag, the launcher's switch;
+    /// without it, the maths edition's own switch.
     pub fn allowed(&self) -> bool {
-        // DeckCraft had no agent consent of its own before the switch.
-        self.switch.allows(false)
+        self.switch.allows(self.own)
+    }
+
+    /// Saves the maths edition's switch; the link follows it on the next pass.
+    fn set_own(&mut self, on: bool) -> Result<(), String> {
+        let save = self.save_own.as_ref().ok_or("this window has no AI apps switch")?;
+        save(on)?;
+        self.own = on;
+        if !on {
+            self.last_request = None;
+        }
+        Ok(())
     }
 
     /// Saves `settings`; the link applies them on the next pass.
@@ -142,12 +216,13 @@ pub(crate) fn sync(app: &mut SlideApp, ctx: &egui::Context) {
 }
 
 /// The keys `app.agents` takes.
-const KEYS: [&str; 4] = ["controlPort", "readRoot", "writeRoot", "whenAppClosed"];
+const KEYS: [&str; 5] = ["letAiApps", "controlPort", "readRoot", "writeRoot", "whenAppClosed"];
 
 /// `app.agents`: the agent settings of Preferences › AI Integrations, the link's status and the
-/// launcher's switch. `{controlPort?, readRoot?, writeRoot?, whenAppClosed?}` changes and saves those
-/// settings first. Agents can't change them: their requests run confined to the agent folders, and
-/// widening those is the person's choice.
+/// switches. `{letAiApps?, controlPort?, readRoot?, writeRoot?, whenAppClosed?}` changes and saves
+/// those settings first (`letAiApps` is the maths edition's *Let AI apps use DeckCraft*). Agents
+/// can't change them: their requests run confined to the agent folders, and widening those, or
+/// letting agents in at all, is the person's choice.
 pub(crate) fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
     let Some(agents) = app.agents.as_mut() else {
         return Err("agents can't use this window: it keeps no preferences (DECKCRAFT_NO_PREFS), or it is a nightly".into());
@@ -159,9 +234,17 @@ pub(crate) fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
         if file_access::current().is_some() {
             return Err(format!("agents can't change the agent settings: the person sets them in Preferences › {PAGE_TITLE}"));
         }
+        let mut given = given.clone();
+        if let Some(on) = given.remove("letAiApps") {
+            let on = on.as_bool().ok_or("letAiApps must be true or false")?;
+            agents.set_own(on)?;
+        }
+        if given.is_empty() {
+            return Ok(answer(agents));
+        }
         let mut next = serde_json::to_value(agents.settings()).map_err(|e| e.to_string())?;
         if let Some(next) = next.as_object_mut() {
-            next.extend(given.clone());
+            next.extend(given);
         }
         let next: AgentSettings = serde_json::from_value(next).map_err(|e| format!("bad agent setting: {e}"))?;
         if next.control_port > u32::from(u16::MAX) {
@@ -169,7 +252,47 @@ pub(crate) fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
         }
         agents.set(next)?;
     }
-    Ok(json!({"settings": agents.settings(), "status": agents.status(), "allowed": agents.allowed(), "mcpFlag": agents.mcp_flag()}))
+    Ok(answer(agents))
+}
+
+/// What `app.agents` answers: the settings, the link's status and the switches.
+fn answer(agents: &Agents) -> Value {
+    json!({
+        "settings": agents.settings(),
+        "status": agents.status(),
+        "allowed": agents.allowed(),
+        "mcpFlag": agents.mcp_flag(),
+        "letAiApps": agents.own_switch(),
+        "connected": agents.connected_since().is_some(),
+        "cli": agents.cli().map(|p| p.display().to_string()),
+    })
+}
+
+/// `app.aiSetup {client, copy?}`: the text that makes an AI app (`claude-desktop`, `claude-code`,
+/// `lm-studio`, `gemini-cli`) run the `deckcraft-cli mcp` beside this DeckCraft, and where it goes.
+/// `copy: true` puts it on the clipboard (Preferences' Copy buttons). DeckCraft never writes the AI
+/// app's own configuration. → `{client, label, place, text, copied}`
+pub(crate) fn setup_command(app: &mut SlideApp, ctx: &egui::Context, p: &Value) -> Result<Value, String> {
+    use craft::ui::runtime::commands::{ClipItem, ClipboardHandle};
+    if let Some(unknown) = p.as_object().and_then(|o| o.keys().find(|k| !["client", "copy"].contains(&k.as_str()))) {
+        return Err(format!("app.aiSetup: unknown parameter `{unknown}` (client, copy)"));
+    }
+    let client = p.get("client").and_then(Value::as_str).ok_or("app.aiSetup: missing `client`")?;
+    let copy = p.get("copy").and_then(Value::as_bool).unwrap_or(false);
+    let agents = app.agents.as_ref().ok_or("AI apps can't use this window: it keeps no preferences (DECKCRAFT_NO_PREFS), or it is a nightly")?;
+    let cli = agents.cli().ok_or(
+        "there is no deckcraft-cli beside this DeckCraft, so AI apps have nothing to run: install DeckCraft again (packaging/macos/install-local.sh puts it inside the app)",
+    )?;
+    let found = setup::setup(client, cli)?;
+    // A copy an agent's input asks for is fenced off: the clipboard keeps what the person copied.
+    let copied = copy && {
+        let written = ClipboardHandle::of(ctx).offer(&[ClipItem::Text(found.text.as_str().into())]).map_err(|e| e.to_string())?;
+        written == craft::platform::clipboard::Written::Written
+    };
+    if copied {
+        app.set_status(format!("Copied the setup for {}", found.label));
+    }
+    Ok(json!({"client": client, "label": found.label, "place": found.place, "text": found.text, "copied": copied}))
 }
 
 /// What Preferences' Agents page needs: the saved settings, the link's status and the suite's

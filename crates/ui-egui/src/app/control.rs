@@ -29,6 +29,12 @@ impl SlideApp {
         let roots = self.control_roots.clone();
         while host.injected_idle() {
             let Some(request) = channel.next_request() else { break };
+            #[cfg(not(target_arch = "wasm32"))]
+            if roots.is_some()
+                && let Some(agents) = self.agents.as_mut()
+            {
+                agents.note_request();
+            }
             let reply = file_access::confine(roots.as_ref(), || control::handle(self, ctx, &request));
             // The keys and clicks it queued fire their commands in later passes: they stay held to the folders.
             if let Some(roots) = &roots

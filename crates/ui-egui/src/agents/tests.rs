@@ -166,3 +166,128 @@ fn app_agents_saves_and_agents_cannot_change_it() {
     assert!(file_access::confine(Some(&roots), || super::command(app, &json!({}))).is_ok());
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// A window like [`window_with_agents`] with the maths edition's switch saved as `on`, no launcher
+/// flag, and `cli` as the `deckcraft-cli` beside it; the switch values it saves land in the list.
+fn window_with_own_switch(base: &Path, on: bool, cli: Option<PathBuf>) -> (Harness, Arc<Mutex<Vec<bool>>>) {
+    let mut harness = harness_with(
+        deckcraft_engine::Session::with_new(),
+        crate::Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0),
+        |platform| platform.host = platform.host.clone().with_files(Arc::new(ConfinedFiles::new(Arc::new(NoPickFiles::default())))),
+    );
+    let mut settings = AgentSettings::default();
+    settings.read_root = s(base.join("in"));
+    settings.write_root = s(base.join("out"));
+    let switched = Arc::new(Mutex::new(Vec::new()));
+    let into = switched.clone();
+    let save_switch: super::SaveSwitchFn = Box::new(move |on| {
+        into.lock().unwrap().push(on);
+        Ok(())
+    });
+    let agents = Agents::new(Some(base.join("settings")), "DeckCraft test".into(), AgentSwitch::fixed(false, false), settings, Box::new(|_| Ok(())))
+        .with_default_folder(None)
+        .with_own_switch(on, save_switch)
+        .with_cli(cli);
+    harness.state_mut().with_agents(agents);
+    harness.run_steps(2);
+    (harness, switched)
+}
+
+// Without a launcher, Let AI apps use DeckCraft decides: off (the default) nothing listens; on, the
+// window serves agents inside the agent folders and says one is connected once it has asked
+// something; off again stops it. Agents can't switch it themselves.
+#[test]
+fn the_own_switch_lets_ai_apps_in_without_the_launcher() {
+    let base = folders("own");
+    let (mut harness, switched) = window_with_own_switch(&base, false, None);
+    assert_eq!(harness.state().agents.as_ref().and_then(|a| a.status().port), None, "off by default: nothing listens");
+    assert!(!base.join("settings").join(CONNECTION_FILE).exists());
+
+    let r = super::command(harness.state_mut(), &json!({"letAiApps": true})).unwrap();
+    assert_eq!((r["letAiApps"].as_bool(), r["allowed"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(*switched.lock().unwrap(), [true]);
+    harness.run_steps(2);
+    assert!(!harness.state().agents.as_ref().unwrap().connected_since().is_some(), "no app has asked anything yet");
+    let mut client = Some(agent_client(&base, &harness));
+    let outside = agent_request(&mut harness, &mut client, "app.open", json!({"path": s(base.join("outside/b.deckcraft"))}));
+    assert!(outside.is_err_and(|e| e.contains("outside the read roots")), "agents stay in the agent folders");
+    assert!(harness.state().agents.as_ref().unwrap().connected_since().is_some(), "an app is connected");
+    let flip = agent_request(&mut harness, &mut client, "app.agents", json!({"letAiApps": false}));
+    assert!(flip.is_err_and(|e| e.contains("can't change the agent settings")));
+    assert_eq!(switched.lock().unwrap().len(), 1, "the agent changed nothing");
+    assert!(super::command(harness.state_mut(), &json!({"letAiApps": "yes"})).is_err());
+
+    super::command(harness.state_mut(), &json!({"letAiApps": false})).unwrap();
+    harness.run_steps(2);
+    assert_eq!(harness.state().agents.as_ref().and_then(|a| a.status().port), None, "switched off: nothing listens");
+    assert!(!base.join("settings").join(CONNECTION_FILE).exists(), "and the connection file is gone");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// `app.aiSetup` gives each AI app's setup for the CLI beside the app and copies it when asked;
+// without a CLI it says what to do.
+#[test]
+fn ai_setup_copies_each_apps_setup() {
+    use craft::ui::runtime::commands::ClipboardHandle;
+    let base = folders("setup");
+    let cli = base.join("deckcraft-cli");
+    let (mut harness, _) = window_with_own_switch(&base, false, Some(cli.clone()));
+    let ctx = harness.ctx.clone();
+    for (client, _) in super::setup::CLIENTS {
+        let r = super::setup_command(harness.state_mut(), &ctx, &json!({"client": client})).unwrap();
+        assert!(r["text"].as_str().unwrap().contains(&s(cli.clone())), "{client}: {r}");
+        assert_eq!(r["copied"], false);
+    }
+    let r = super::setup_command(harness.state_mut(), &ctx, &json!({"client": "claude-desktop", "copy": true})).unwrap();
+    assert_eq!(r["copied"], true);
+    let copied = ClipboardHandle::of(&ctx).read_text().unwrap().unwrap();
+    assert!(copied.contains("\"mcpServers\"") && copied.contains("\"mcp\""), "{copied}");
+    assert!(super::setup_command(harness.state_mut(), &ctx, &json!({"client": "nope"})).is_err());
+    assert!(super::setup_command(harness.state_mut(), &ctx, &json!({"client": "claude-code", "path": "/x"})).is_err());
+
+    let (mut bare, _) = window_with_own_switch(&base, false, None);
+    let ctx = bare.ctx.clone();
+    let e = super::setup_command(bare.state_mut(), &ctx, &json!({"client": "claude-desktop"})).unwrap_err();
+    assert!(e.contains("no deckcraft-cli"), "{e}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+// The person switches AI apps on and copies a setup on Preferences › AI Integrations itself.
+#[test]
+fn preferences_page_switches_ai_apps_on_and_copies_a_setup() {
+    use craft::ui::runtime::commands::ClipboardHandle;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable as _;
+    let base = folders("page");
+    let (mut harness, switched) = window_with_own_switch(&base, false, Some(base.join("deckcraft-cli")));
+    harness.state_mut().open_dialog("preferences", json!({"page": super::PAGE}));
+    harness.run_steps(4);
+    harness.get_by_label("Let AI apps use DeckCraft").click();
+    harness.run_steps(4);
+    assert_eq!(*switched.lock().unwrap(), [true], "the switch was saved");
+    assert!(harness.state().agents.as_ref().and_then(|a| a.status().port).is_some(), "the window listens for AI apps");
+    harness.get_by_role_and_label(Role::Button, "Claude Desktop").click_accesskit();
+    harness.run_steps(3);
+    let copied = ClipboardHandle::of(&harness.ctx).read_text().unwrap().unwrap_or_default();
+    assert!(copied.contains("deckcraft-cli"), "copied {copied:?}; status {:?}", harness.state().status);
+    assert!(harness.query_by_label_contains("pupil names").is_some(), "the privacy notice shows");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Renders Preferences › AI Integrations (switched on, waiting for an app) to the PNG named by
+/// `DC_AI_PAGE_PNG`, for a person to look at: `cargo test -p deckcraft-ui-egui ai_page_picture -- --ignored`.
+#[test]
+#[ignore = "writes a picture for a person to look at"]
+fn ai_page_picture() {
+    let Some(path) = std::env::var_os("DC_AI_PAGE_PNG") else { return };
+    let base = folders("picture");
+    let (mut harness, _) = window_with_own_switch(&base, true, Some(PathBuf::from("/Applications/DeckCraft.app/Contents/MacOS/deckcraft-cli")));
+    harness.state_mut().open_dialog("preferences", json!({"page": super::PAGE}));
+    harness.run_steps(4);
+    // Searching (the search field has the focus) shows the page alone, as a person would find it.
+    harness.event(egui::Event::Text("Claude".into()));
+    harness.run_steps(6);
+    harness.render().unwrap().save(path).unwrap();
+    let _ = std::fs::remove_dir_all(&base);
+}

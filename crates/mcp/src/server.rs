@@ -31,7 +31,11 @@ list_commands and run them with run_command (or several with batch). Typical flo
 inspect_slide to read back ids, boxes and text → render_slide to look at the result. Shape ids are looked up on the \
 current slide. An inserted shape is selected; run_command edit.select {ids:[…]} selects others. format.* acts on \
 the selected text or shapes; shape.fill, shape.line and the other shape commands whose parameters list `ids` act on \
-those shapes, else on the selected ones. Save with save_presentation (.deckcraft or .pptx).";
+those shapes, else on the selected ones. Save with save_presentation (.deckcraft or .pptx). \
+This is the maths teachers' edition. For maths lessons: find a skill with maths_skills (search words and a year group), \
+then make_practice_slide {skill, count, answers_slide: true}, make_get_ready_starter (a retrieval starter), \
+make_exam_question (exam_skills lists its strands) and insert_equation; render_slide to check what you made. \
+Several tools need a presentation: call new_presentation first if there is none.";
 
 /// Resource URIs.
 pub const DOC_URI: &str = "deckcraft://document";
