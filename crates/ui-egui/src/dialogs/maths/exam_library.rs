@@ -167,28 +167,45 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     ui.set_min_width(940.0);
     ui.set_min_height(580.0);
     let mut state = std::mem::take(&mut app.maths.exam_lib);
-    let dir = app.ui.maths.exam_library_dir.clone();
+    let dir = app.exam_library_dir();
     state.ensure_loaded(&dir, false);
 
-    // The folder.
+    // The folder, or the revision hub's exam questions when they are in use.
     let mut reload = false;
-    ui.horizontal(|ui| {
-        ui.label("Library folder:");
-        let shown = if dir.is_empty() { "None chosen".to_string() } else { dir.clone() };
-        ui.add(egui::Label::new(egui::RichText::new(shown).color(t.text_dim)).truncate());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if app.host.files().can_pick() && ui.button("Choose folder…").clicked() {
-                app.pick_then(craft::host::PickRequest::folder("library"), |app, picked| {
-                    if let Some(path) = picked.first_path() {
-                        app.ui.maths.exam_library_dir = path.to_string_lossy().into_owned();
-                    }
-                });
-            }
-            if !dir.is_empty() && ui.button("Reload").on_hover_text("Read the folder again").clicked() {
-                reload = true;
-            }
+    if app.session.hub_bank.as_ref().is_some_and(|h| h.exam_dir.is_some()) {
+        let mut built_in = false;
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(egui::RichText::new(app.question_source_line()).color(t.text_dim)).truncate());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                built_in = app.can_import_hub()
+                    && ui.button("Use my own folder").on_hover_text("Use the built-in questions and the library folder you chose").clicked();
+            });
         });
-    });
+        if built_in {
+            if let Err(e) = app.run("app.useBuiltInQuestions", serde_json::json!({})) {
+                app.set_status(e);
+            }
+            return false;
+        }
+    } else {
+        ui.horizontal(|ui| {
+            ui.label("Library folder:");
+            let shown = if dir.is_empty() { "None chosen".to_string() } else { dir.clone() };
+            ui.add(egui::Label::new(egui::RichText::new(shown).color(t.text_dim)).truncate());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if app.host.files().can_pick() && ui.button("Choose folder…").clicked() {
+                    app.pick_then(craft::host::PickRequest::folder("library"), |app, picked| {
+                        if let Some(path) = picked.first_path() {
+                            app.ui.maths.exam_library_dir = path.to_string_lossy().into_owned();
+                        }
+                    });
+                }
+                if !dir.is_empty() && ui.button("Reload").on_hover_text("Read the folder again").clicked() {
+                    reload = true;
+                }
+            });
+        });
+    }
     if reload {
         state.ensure_loaded(&dir, true);
     }

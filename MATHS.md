@@ -93,6 +93,31 @@ Full status log, one row per landed task: [docs/maths-history.md](docs/maths-his
 - Exam Question slides and the Question Library, on Insert (Maths pack), on the Mac and the web.
 - Web build runs in the browser and installs as an offline web app; a private copy runs on a Raspberry Pi behind a staff password.
 - Local Mac install (`packaging/macos/install-local.sh`) with in-app updates.
+- Questions from the Y11 revision hub (2026-12-09, branch `feat/hub-question-banks`): when imported,
+  the hub's checked GCSE practice recipes replace the built-in Year 10 and 11 questions and its exam
+  bank becomes the Question Library; see "Revision hub question banks" below.
+
+## Revision hub question banks (decisions taken unattended, 2026-12-09; owner to confirm)
+
+The owner asked for DeckCraft to use the Y11 revision hub's question bank and exam question bank
+instead of its own. Built as the safe reading of that request:
+
+- **Importer, local only.** `tools/hub-import/hub_import.py` (standard library; also carried inside
+  the Mac app) reads revision-site's recipes that passed its maths check (`check_status` pass or
+  warn, GCSE only: the same gate as the hub's `quizexp.py`) and its exam bank (`content/bank/exam.json`
+  and pictures), and writes DeckCraft's own formats to `~/Library/Application Support/DeckCraft/hub/`.
+  It refuses to write inside a git repository and prints counts only.
+- **Replaces, with a fallback.** When an import is present it is used by Practice Questions, Get
+  Ready, Exam Question, Manage Questions and the Question Library. The built-in questions stay for
+  the year groups the hub does not cover (Years 7 to 9); nothing built in was deleted. Manage
+  Questions shows "Questions from: …", and has Use built-in questions and Re-import buttons.
+- **Incoming exam recipes** (`y11-revision-hub/exam-bank-incoming/*.zip`) are only counted: none
+  has passed revision-site's check yet, so none is used ("maths must be right").
+- **Web:** `deploy-private.sh` bakes an import into the private build; `package.sh` refuses to
+  build the public site with school material and `check-public.sh` fails if one is in it.
+- **Open for the owner:** whether Key Stage 3 recipes should come from the hub too; whether the
+  incoming exam recipes should be checked in revision-site first; the import has not been run into
+  the real settings folder (only a dry run), and the screens have not been looked at on the Mac.
 
 ## Tidy writing: decisions still open (owner)
 

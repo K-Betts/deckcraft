@@ -38,6 +38,16 @@ pub fn apply(app: &mut SlideApp) {
         log::error!("the published school material is damaged; it was not used");
         return;
     };
+    // The revision hub's questions, when the site was published with them: used in place of the
+    // built-in bank, as in the Mac app (`maths::question_source`).
+    if let Some(bank) = value.get("hubBank").and_then(serde_json::Value::as_str)
+        && app.ui.maths.question_source != deckcraft_ui_egui::maths::question_source::BUILT_IN
+    {
+        let manifest = value.get("hubManifest").and_then(serde_json::Value::as_str).unwrap_or("");
+        if let Err(e) = app.session.execute("bank.hubLoad", &serde_json::json!({"json": bank, "manifest": manifest})) {
+            log::error!("the published revision hub questions could not be used: {e}");
+        }
+    }
     let id = published::fingerprint(SCHOOL);
     let store = crate::web::settings::storage();
     let seen = store.as_ref().and_then(|s| s.get_item(SEEN_KEY).ok().flatten());

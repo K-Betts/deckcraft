@@ -122,7 +122,7 @@ fn exam_question(s: &mut Session, p: &Value) -> Result<Value> {
         (Layout { stem: "Type the question here.".into(), parts, marks: None }, answers, None)
     } else {
         let seed = p.get("seed").and_then(Value::as_u64).unwrap_or(0);
-        let bank = bank_from(p, "slide.examQuestion")?.instantiate(seed);
+        let bank = bank_from(s, p, "slide.examQuestion")?.instantiate(seed);
         let filter = Filter {
             topic: text_param("topic"),
             difficulty: Some(EXAM_LEVEL),
@@ -225,7 +225,7 @@ fn draw_question(
     let figure = if blank {
         None
     } else {
-        let bank = bank_from(p, "slide.examQuestion")?.instantiate(p.get("seed").and_then(Value::as_u64).unwrap_or(0));
+        let bank = bank_from(s, p, "slide.examQuestion")?.instantiate(p.get("seed").and_then(Value::as_u64).unwrap_or(0));
         bank.questions.iter().find(|x| Some(x.id.as_str()) == id).and_then(|x| x.diagram.clone()).filter(crate::questions::is_drawable)
     };
     let share = match &figure {

@@ -12,6 +12,11 @@
 # behind the same password; DECKCRAFT_EXAM_LIBRARY=/path picks another library folder, and
 # DECKCRAFT_EXAM_LIBRARY=none leaves it out. Only counts are printed, never contents.
 #
+# Questions imported from the Y11 revision hub (tools/hub-import/hub_import.py, into the settings
+# folder's hub/) replace those: their practice questions are built in (build.rs; DECKCRAFT_WEB_HUB=0
+# leaves them out) and their exam questions become the library, unless DECKCRAFT_EXAM_LIBRARY is set
+# or the Mac app was switched to its built-in questions.
+#
 # The site lands in ~/deckcraft-web/site on the server; the server picks it up at once.
 set -euo pipefail
 
@@ -23,8 +28,15 @@ settings=${2:-"$HOME/Library/Application Support/DeckCraft"}
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 out="$root/dist/web-private"
 
-# The exam question library: the folder chosen in the Mac app's Question Library.
-library=${DECKCRAFT_EXAM_LIBRARY:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("examLibraryDir", ""))' "$settings/ui.json")}
+# The exam question library: the revision hub's imported exam questions when the Mac app uses them,
+# else the folder chosen in the Mac app's Question Library.
+source=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("questionSource", ""))' "$settings/ui.json")
+hub_exam=""
+if [ "$source" != built-in ] && [ "${DECKCRAFT_WEB_HUB:-1}" != 0 ] && [ -d "$settings/hub/exam/items/exam" ]; then
+    hub_exam="$settings/hub/exam"
+fi
+[ "$source" = built-in ] && export DECKCRAFT_WEB_HUB=0
+library=${DECKCRAFT_EXAM_LIBRARY:-${hub_exam:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("examLibraryDir", ""))' "$settings/ui.json")}}
 [ "$library" = none ] && library=""
 if [ -n "$library" ] && [ ! -d "$library/items/exam" ]; then
     echo "the exam library $library has no items/exam folder; publishing without it" >&2

@@ -28,6 +28,7 @@ pub(crate) mod logging;
 pub mod maths_tools;
 pub mod packs;
 pub mod published;
+pub mod question_source;
 pub mod shape_snap;
 pub mod teacher_overlay;
 pub mod update_ui;
@@ -58,6 +59,8 @@ mod ink_tests;
 mod packs_tests;
 #[cfg(test)]
 mod practice_tests;
+#[cfg(test)]
+mod question_source_tests;
 #[cfg(test)]
 mod shape_snap_tests;
 #[cfg(test)]

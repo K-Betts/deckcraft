@@ -66,7 +66,7 @@ impl State {
 }
 
 fn practice(s: &mut Session, p: &Value) -> Result<Value> {
-    let bank = bank_from(p, CMD)?;
+    let bank = bank_from(s, p, CMD)?;
     let seed = p.get("seed").and_then(Value::as_u64).unwrap_or(0);
     let reroll = bool_param(p, "reroll").unwrap_or(false);
     let more = match p.get("more") {
