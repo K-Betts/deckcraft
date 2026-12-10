@@ -147,6 +147,18 @@ tried with real finger writing. To decide after trying it:
 - **One Undo takes back one whole press**, however many lines it made.
 - **A line written in two colours stays as ink**, so the colour is not lost.
 
+## Equations inside a line: decisions taken while unattended (2026-12-09, owner to confirm)
+
+Insert ▸ Equation while typing puts the equation in the line at the caret (branch `feat/inline-equations`).
+
+- **Inline or display in the file.** An equation among words is saved as an inline equation
+  (`m:oMath`); one alone on its line as a display equation (`m:oMathPara`, centred), as PowerPoint
+  does. Typed maths (`x^2 `) now follows the same rule (it was always display before).
+- **Typing next to a display equation later** leaves it a display equation in the file. Only
+  PowerPoint can say whether that matters.
+- **Inline fractions are drawn full size** here. PowerPoint may set them smaller in a line; check
+  `~/Projects/personal/deckcraft/out/inline-eq/inline-eq-test.pptx` in PowerPoint.
+
 ## Known gaps
 
 - The fidelity report has not yet been run on additional real decks from the owner's private test

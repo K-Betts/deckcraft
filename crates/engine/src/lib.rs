@@ -1046,6 +1046,8 @@ mod tests_auto_equation;
 #[cfg(test)]
 mod tests_equation;
 #[cfg(test)]
+mod tests_inline_equation;
+#[cfg(test)]
 mod tests_keys;
 
 /// The kind of atomic replacement in the current edited text body.

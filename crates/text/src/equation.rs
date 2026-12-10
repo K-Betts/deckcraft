@@ -471,6 +471,17 @@ pub fn to_omml(e: &Expr) -> String {
 /// The same, with each run carrying its size in points and the maths font, as PowerPoint writes
 /// them: without that the size is lost when the file is saved.
 pub fn to_omml_sized(e: &Expr, size: Option<f64>) -> String {
+    format!("<m:oMathPara xmlns:m=\"{NS_M}\" xmlns:a=\"{NS_A}\"><m:oMath>{}</m:oMath></m:oMathPara>", omml_body(e, size))
+}
+
+/// The equation as it sits inside a line of text (`m:oMath` with no `m:oMathPara`), the form
+/// PowerPoint keeps for maths among words, so it flows with the sentence instead of taking a
+/// line of its own.
+pub fn to_omml_inline_sized(e: &Expr, size: Option<f64>) -> String {
+    format!("<m:oMath xmlns:m=\"{NS_M}\" xmlns:a=\"{NS_A}\">{}</m:oMath>", omml_body(e, size))
+}
+
+fn omml_body(e: &Expr, size: Option<f64>) -> String {
     let mut out = String::new();
     omml(e, &mut out);
     if let Some(pt) = size {
@@ -480,7 +491,7 @@ pub fn to_omml_sized(e: &Expr, size: Option<f64>) -> String {
         );
         out = out.replace("</m:rPr><m:t>", &format!("</m:rPr>{rpr}<m:t>")).replace("<m:r><m:t>", &format!("<m:r>{rpr}<m:t>"));
     }
-    format!("<m:oMathPara xmlns:m=\"{NS_M}\" xmlns:a=\"{NS_A}\"><m:oMath>{out}</m:oMath></m:oMathPara>")
+    out
 }
 
 fn esc(s: &str) -> String {
@@ -977,7 +988,15 @@ fn from_node(n: &Node, depth: usize) -> Expr {
         _ => {
             let mut out = vec![];
             group(&n.kids, &mut out);
-            let out: Vec<Expr> = out.into_iter().filter(|e| !matches!(e, Expr::Row(r) if r.is_empty())).collect();
+            // Runs come back as rows of their own; joined into one row so that the operators
+            // between them are spaced as they are in a freshly typed equation.
+            let out: Vec<Expr> = out
+                .into_iter()
+                .flat_map(|e| match e {
+                    Expr::Row(items) => items,
+                    other => vec![other],
+                })
+                .collect();
             // Lines of a display group stay on their own lines as best a one-line field can.
             one(out)
         }
