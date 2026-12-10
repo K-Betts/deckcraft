@@ -69,6 +69,8 @@ upstream bug; when merging, check whether upstream fixed it too and keep only on
 - `ui-egui/src/app/commands.rs`: `app.dialog` passes its params to the dialog (Choose a Skill uses `slot`). Inline.
 - `apps/deckcraft/src/main.rs`: `questions` and `curriculum` file filters in the open dialog. Inline.
 - `apps/deckcraft-cli/src/help.rs`: help pages for `fidelity`, `bank`, `curriculum` (data, in the help table's order). Inline.
+- `engine/src/cmd.rs`: `pub mod question_set;` and `question_set::specs()` (hooks; the Questions pane's commands).
+- `ui-egui/src/panels.rs`: the `questions` task pane: its title word and the arm calling `dialogs::maths::question_pane::question_pane` (hooks).
 
 ### Teacher Mode and maths tools
 - `ui-egui/src/show.rs`: `Show::teacher`, `on_slide_change`. `show/keys.rs`: calculator keys are not show shortcuts (`handle_keys`); Cmd+P/Cmd+L give way to Teacher Mode; E clears and Cmd+Z undoes its ink. `show/ui.rs` (`draw_bars`) and `show/zoom.rs` (`reading_bar_hit`): the show toolbar hides. Inline (keys) and hooks.

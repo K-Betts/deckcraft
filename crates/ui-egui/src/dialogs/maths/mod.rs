@@ -7,6 +7,7 @@ pub(crate) mod exam_library;
 mod exam_question;
 mod get_ready;
 mod practice;
+pub(crate) mod question_pane;
 mod taught;
 
 use egui::{Color32, Ui, vec2};

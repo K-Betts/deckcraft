@@ -58,6 +58,8 @@ mod packs_tests;
 #[cfg(test)]
 mod practice_tests;
 #[cfg(test)]
+mod question_pane_tests;
+#[cfg(test)]
 mod question_source_tests;
 #[cfg(test)]
 mod shape_snap_tests;

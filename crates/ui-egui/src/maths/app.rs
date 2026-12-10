@@ -140,6 +140,8 @@ pub struct MathsApp {
     pub teacher_stash: Option<teacher_overlay::TeacherOverlay>,
     /// Insert › Question Library: the last search among the revision hub's exam questions.
     pub(crate) exam_lib: crate::dialogs::maths::exam_library::LibState,
+    /// The Questions pane's choices (`dialogs/maths/question_pane.rs`).
+    pub(crate) qpane: crate::dialogs::maths::question_pane::PaneState,
     /// A text file the browser read for a maths dialog: `(purpose, its text or why not)`.
     pub(crate) picked_text: Option<(&'static str, Result<String, String>)>,
 }
@@ -323,6 +325,27 @@ impl SlideApp {
         self.poll_drive();
         self.poll_updates();
         self.keep_handwriting();
+        self.open_question_pane();
+    }
+
+    /// Opens the Questions pane when the teacher moves to a question set or exam question slide
+    /// (once per slide, so closing it keeps it closed there).
+    fn open_question_pane(&mut self) {
+        use crate::dialogs::maths::question_pane::{PANE, is_question_slide};
+        if self.show.is_some() {
+            return;
+        }
+        let Some(st) = self.session.active() else { return };
+        let Some(slide) = st.doc.slides.get(st.selection.slide) else { return };
+        let here = (st.uid, u64::from(slide.id.0));
+        if self.maths.qpane.seen == Some(here) {
+            return;
+        }
+        let wanted = is_question_slide(slide);
+        self.maths.qpane.seen = Some(here);
+        if wanted && self.ui.pane.is_none() {
+            self.ui.pane = Some(PANE.to_string());
+        }
     }
 
     /// Light or dark follows the computer's setting while the teacher has not chosen one.

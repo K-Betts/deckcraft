@@ -31,6 +31,12 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .arrangement(Arrangement::Stacked)
                 .show(ui);
         }
+        // The Questions pane: question sets to reroll, and exam questions.
+        Button::command(CommandRef::with_params("view.pane", json!({"pane": "questions", "toggle": true})))
+            .label("Questions")
+            .icon(Icon::NewSlide.id())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
     });
 }
 
