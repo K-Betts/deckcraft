@@ -7,11 +7,12 @@
 //! picks one for a strand and skill (Insert › Exam Question), and can replace the slide it made
 //! with another for the same skill.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::exam::exam_layout;
 use super::get_ready::{draw_shape, plain_answer, plain_layout_name, rich_text_box, set_rich_shape_text};
-use super::{CommandSpec, bad, base64_encode, bool_param, cmd, has_doc, str_param, usize_param};
+use super::{CommandSpec, bad, base64_encode, bool_param, cmd, has_doc, opt_usize_param, str_param, usize_param};
 use crate::exam_library::{Item, Query, search};
 use crate::{Result, Session};
 
@@ -21,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Exam Question from the Revision Hub",
         ["Insert", "Slides From"],
         None,
-        "{id?: a question id (exam-<paper>-Q<n>), strand?, skill?, tier?: Foundation|Higher, seed?: number (which of the matching questions), reroll?: bool (replace the current revision hub exam question slide), at?: slide index} → {index, question, marks, skill, strand}",
+        "{id?: a question id (exam-<paper>-Q<n>), strand?, skill?, tier?: Foundation|Higher, seed?: number (which of the matching questions), reroll?: bool (replace the revision hub exam question slide at `index` with another question of the same strand, skill and tier), index?: the slide to reroll (default the current one), at?: slide index} → {index, question, marks, skill, strand}",
         has_doc,
         hub_question
     )]
@@ -32,6 +33,38 @@ pub const HUB_EXAM_NAME: &str = "Exam Question (revision hub)";
 /// What a teacher is told when this build has no exam questions.
 pub const NO_EXAM: &str = "this copy of DeckCraft has no exam questions: they come from the Y11 revision hub and are built into a school's own copy";
 const DIM: &str = "#6B7280";
+/// The slide tag on a revision hub exam question slide: which question it shows and what it was
+/// chosen by, so the Questions pane can swap it for another of the same kind (JSON, [`ExamTag`]).
+pub const EXAM_TAG: &str = "deckcraft.hubExam";
+
+/// What a revision hub exam question slide shows and was chosen by.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ExamTag {
+    /// The question on the slide.
+    pub id: String,
+    /// What a reroll matches (empty: any).
+    #[serde(default)]
+    pub strand: String,
+    #[serde(default)]
+    pub skill: String,
+    #[serde(default)]
+    pub tier: String,
+    #[serde(default)]
+    pub marks: u32,
+}
+
+impl ExamTag {
+    /// The tag of a slide made by `slide.hubExamQuestion`, when it has one that can be read.
+    pub fn of(slide: &deckcraft_model::Slide) -> Option<ExamTag> {
+        let (_, v) = slide.tags.iter().find(|(k, _)| k == EXAM_TAG)?;
+        serde_json::from_str(v).ok()
+    }
+
+    /// True for a slide made by `slide.hubExamQuestion` (with or without its tag).
+    pub fn is_exam_slide(slide: &deckcraft_model::Slide) -> bool {
+        slide.name == HUB_EXAM_NAME || slide.tags.iter().any(|(k, _)| k == EXAM_TAG)
+    }
+}
 
 /// Width and height in pixels of a PNG, from its header.
 fn png_size(bytes: &[u8]) -> Option<(f64, f64)> {
@@ -63,18 +96,58 @@ fn hub_question(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "slide.hubExamQuestion";
     let hub = s.hub_bank.clone().filter(|h| !h.exam.is_empty()).ok_or_else(|| bad(cmd, NO_EXAM))?;
     let text = |k: &str| str_param(p, k).map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    let reroll = bool_param(p, "reroll").unwrap_or(false);
+    // A reroll replaces the exam slide at `index` (or the current one) and, unless told otherwise,
+    // matches what that slide was chosen by, never giving the same question back when another fits.
+    let (cur, old) = {
+        let st = s.doc()?;
+        let cur = opt_usize_param(p, "index", cmd)?.unwrap_or(st.selection.slide);
+        if opt_usize_param(p, "index", cmd)?.is_some() && cur >= st.doc.slides.len() {
+            return Err(bad(cmd, "no such slide"));
+        }
+        let old = if reroll { st.doc.slides.get(cur).and_then(|sl| ExamTag::of(sl)) } else { None };
+        (cur, old)
+    };
+    let pick = |k: &str| {
+        text(k).or_else(|| {
+            old.as_ref()
+                .map(|o| {
+                    if k == "strand" {
+                        o.strand.clone()
+                    } else if k == "skill" {
+                        o.skill.clone()
+                    } else {
+                        o.tier.clone()
+                    }
+                })
+                .filter(|t| !t.is_empty())
+        })
+    };
+    let chosen_by = (pick("strand"), pick("skill"), pick("tier"));
     let item: Item = match text("id") {
         Some(id) => hub.exam_item(&id).cloned().ok_or_else(|| bad(cmd, format!("no exam question {id}")))?,
         None => {
-            let q = Query { strand: text("strand"), skill: text("skill"), tier: text("tier"), ..Query::default() };
-            let hits = search(&hub.exam, &q, usize::MAX);
+            let q = Query { strand: chosen_by.0.clone(), skill: chosen_by.1.clone(), tier: chosen_by.2.clone(), ..Query::default() };
+            let mut hits = search(&hub.exam, &q, usize::MAX);
             if hits.is_empty() {
                 return Err(bad(cmd, "no exam question for that strand and skill"));
+            }
+            if let Some(o) = &old
+                && hits.len() > 1
+            {
+                hits.retain(|&i| hub.exam[i].id != o.id);
             }
             let seed = p.get("seed").and_then(Value::as_u64).unwrap_or(0);
             let at = usize::try_from(seed % hits.len() as u64).unwrap_or(0);
             hub.exam[hits[at]].clone()
         }
+    };
+    let tag = ExamTag {
+        id: item.id.clone(),
+        strand: chosen_by.0.unwrap_or_else(|| item.strand.clone()),
+        skill: chosen_by.1.unwrap_or_else(|| item.topic.clone()),
+        tier: chosen_by.2.unwrap_or_default(),
+        marks: item.marks,
     };
     let bytes = hub.pictures.get(&item.crop_name()).map_err(|e| {
         if e == crate::web_files::LOADING {
@@ -87,13 +160,12 @@ fn hub_question(s: &mut Session, p: &Value) -> Result<Value> {
     let answers = answer_lines(&item);
 
     // Where it goes: after the current slide, or in place of it on a reroll.
-    let (cur, replace, layout_name) = {
+    let (replace, layout_name) = {
         let st = s.doc()?;
-        let cur = st.selection.slide;
         let slide = st.doc.slides.get(cur);
         let master = slide.and_then(|sl| st.doc.masters.iter().position(|m| m.layout(sl.layout).is_some())).unwrap_or(0);
-        let replace = bool_param(p, "reroll").unwrap_or(false) && slide.is_some_and(|sl| sl.name == HUB_EXAM_NAME);
-        (cur, replace, exam_layout(&st.doc, master).map(|l| l.name.clone()).unwrap_or_else(|| plain_layout_name(&st.doc, master)))
+        let replace = reroll && slide.is_some_and(|sl| ExamTag::is_exam_slide(sl));
+        (replace, exam_layout(&st.doc, master).map(|l| l.name.clone()).unwrap_or_else(|| plain_layout_name(&st.doc, master)))
     };
     let at = if replace { cur } else { usize_param(p, "at").unwrap_or(cur + 1) };
     s.execute("slide.new", &json!({"layout": layout_name, "at": at}))?;
@@ -152,6 +224,15 @@ fn hub_question(s: &mut Session, p: &Value) -> Result<Value> {
     }
     notes.push_str(&item.source_line());
     s.execute("slide.notes", &json!({"text": notes}))?;
+    let tag = serde_json::to_string(&tag).map_err(|e| bad(cmd, e.to_string()))?;
+    s.edit(|doc, _| {
+        if let Some(sl) = doc.slides.get_mut(index) {
+            let sl = std::sync::Arc::make_mut(sl);
+            sl.tags.retain(|(k, _)| k != EXAM_TAG);
+            sl.tags.push((EXAM_TAG.to_string(), tag));
+        }
+        Ok(())
+    })?;
     if replace {
         s.execute("slide.delete", &json!({"index": index + 1}))?;
         s.execute("slide.go", &json!({"index": index}))?;
@@ -252,6 +333,39 @@ mod tests {
         // One undo takes the whole slide away.
         s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(s.doc().unwrap().doc.slides.len(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_reroll_keeps_the_slides_skill_and_tier_and_gives_another_question() {
+        // A third made-up question of the first one's skill, so there is another to swap to.
+        let (dir, exam) = hub(true);
+        let mut file: Value = serde_json::from_str(&exam).unwrap();
+        let mut third = file["items"][0].clone();
+        third["id"] = json!("exam-TEST-1H-Q3");
+        third["source"]["question"] = json!(3);
+        file["items"].as_array_mut().unwrap().push(third);
+        std::fs::copy(dir.join("TEST-1H-Q1.png"), dir.join("TEST-1H-Q3.png")).unwrap();
+        let mut s = Session::with_new();
+        s.execute("bank.hubLoad", &json!({"examJson": file.to_string(), "pictures": dir.to_string_lossy()})).unwrap();
+
+        let r = s.execute("slide.hubExamQuestion", &json!({"skill": "Made-up skill", "tier": "Higher", "seed": 0})).unwrap();
+        let index = r["index"].as_u64().unwrap() as usize;
+        let first = r["question"].as_str().unwrap().to_string();
+        let tag = ExamTag::of(&s.doc().unwrap().doc.slides[index]).expect("tagged");
+        assert_eq!((tag.id.as_str(), tag.skill.as_str(), tag.tier.as_str()), (first.as_str(), "Made-up skill", "Higher"));
+        // Another slide is current: the reroll is told which slide, and needs no skill.
+        s.execute("slide.go", &json!({"index": 0})).unwrap();
+        let count = s.doc().unwrap().doc.slides.len();
+        for seed in 0..4 {
+            let again = s.execute("slide.hubExamQuestion", &json!({"reroll": true, "index": index, "seed": seed})).unwrap();
+            assert_eq!(again["index"].as_u64(), Some(index as u64));
+            assert_eq!(again["skill"], "Made-up skill");
+            let now = ExamTag::of(&s.doc().unwrap().doc.slides[index]).unwrap();
+            assert_ne!(now.id, tag.id, "never the same question back while another fits");
+            assert_eq!(s.doc().unwrap().doc.slides.len(), count);
+            s.execute("edit.undo", &json!({})).unwrap();
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

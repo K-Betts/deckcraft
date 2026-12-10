@@ -31,6 +31,13 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
                 .arrangement(Arrangement::Stacked)
                 .show(ui);
         }
+        // Questions: type a skill, choose how many, and the set goes in (the Questions pane
+        // beside a set fine-tunes it).
+        Button::command(CommandRef::with_params("app.dialog", json!({"id": crate::dialogs::maths::insert_questions::ID})))
+            .label("Questions")
+            .icon(Icon::NewSlide.id())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
     });
 }
 

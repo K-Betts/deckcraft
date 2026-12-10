@@ -1,0 +1,999 @@
+{
+ "version": 1,
+ "note": "Finer steps of Y7 Summer B3 (adding fractions): same denominator, one denominator a multiple of the other, and different denominators, so a teacher can ask for exactly one. Written for DeckCraft (MIT OR Apache-2.0).",
+ "templates": [
+  {
+   "id": "y7s3-add-same-l1",
+   "topic": "Number",
+   "subtopic": "Add fractions with the same denominator",
+   "difficulty": 1,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S3a Add fractions with the same denominator",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "same denominator",
+    "common denominator",
+    "like denominators",
+    "fractions"
+   ],
+   "vars": [
+    [
+     "q",
+     {
+      "int": [
+       3,
+       12
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "q",
+       "q"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, q) == 1",
+    "gcd(b, q) == 1",
+    "a + b < q"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p == q"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[(a + b) / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-same-l2",
+   "topic": "Number",
+   "subtopic": "Add fractions with the same denominator",
+   "difficulty": 2,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S3a Add fractions with the same denominator",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "same denominator",
+    "common denominator",
+    "like denominators",
+    "fractions"
+   ],
+   "vars": [
+    [
+     "q",
+     {
+      "int": [
+       3,
+       12
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "q",
+       "q"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, q) == 1",
+    "gcd(b, q) == 1",
+    "a + b < q",
+    "gcd(a + b, q) > 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p == q"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[(a + b) / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-same-l3",
+   "topic": "Number",
+   "subtopic": "Add fractions with the same denominator",
+   "difficulty": 3,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S3a Add fractions with the same denominator",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "same denominator",
+    "common denominator",
+    "like denominators",
+    "fractions"
+   ],
+   "vars": [
+    [
+     "q",
+     {
+      "int": [
+       3,
+       12
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "q",
+       "q"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, q) == 1",
+    "gcd(b, q) == 1",
+    "a + b > q"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p == q"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[(a + b) / q|mixed]]$"
+  },
+  {
+   "id": "y7s3-add-multiple-l1",
+   "topic": "Number",
+   "subtopic": "Add fractions where one denominator is a multiple of the other",
+   "difficulty": 1,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5a Add fractions where one denominator is a multiple of the other",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "multiple",
+    "related denominators",
+    "one denominator a multiple of the other",
+    "fractions",
+    "halves",
+    "quarters",
+    "thirds",
+    "sixths"
+   ],
+   "vars": [
+    [
+     "d",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5
+      ]
+     }
+    ],
+    [
+     "m",
+     {
+      "choose": [
+       2,
+       3
+      ]
+     }
+    ],
+    [
+     "s",
+     {
+      "int": [
+       0,
+       1
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "s * d + (1 - s) * d * m",
+       "s * d + (1 - s) * d * m"
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "int": [
+       "(1 - s) * d + s * d * m",
+       "(1 - s) * d + s * d * m"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "a / p + b / q < 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p != q",
+    "max(p, q) / min(p, q) == floor(max(p, q) / min(p, q))"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[a / p + b / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-multiple-l2",
+   "topic": "Number",
+   "subtopic": "Add fractions where one denominator is a multiple of the other",
+   "difficulty": 2,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5a Add fractions where one denominator is a multiple of the other",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "multiple",
+    "related denominators",
+    "one denominator a multiple of the other",
+    "fractions",
+    "halves",
+    "quarters",
+    "thirds",
+    "sixths"
+   ],
+   "vars": [
+    [
+     "d",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    ],
+    [
+     "m",
+     {
+      "choose": [
+       2,
+       3,
+       4
+      ]
+     }
+    ],
+    [
+     "s",
+     {
+      "int": [
+       0,
+       1
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "s * d + (1 - s) * d * m",
+       "s * d + (1 - s) * d * m"
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "int": [
+       "(1 - s) * d + s * d * m",
+       "(1 - s) * d + s * d * m"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p != q",
+    "max(p, q) / min(p, q) == floor(max(p, q) / min(p, q))"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[a / p + b / q|mixed]]$"
+  },
+  {
+   "id": "y7s3-add-multiple-l3",
+   "topic": "Number",
+   "subtopic": "Add fractions where one denominator is a multiple of the other",
+   "difficulty": 3,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5a Add fractions where one denominator is a multiple of the other",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "multiple",
+    "related denominators",
+    "one denominator a multiple of the other",
+    "fractions",
+    "halves",
+    "quarters",
+    "thirds",
+    "sixths"
+   ],
+   "vars": [
+    [
+     "d",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5,
+       6
+      ]
+     }
+    ],
+    [
+     "m",
+     {
+      "choose": [
+       2,
+       3,
+       4
+      ]
+     }
+    ],
+    [
+     "s",
+     {
+      "int": [
+       0,
+       1
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "s * d + (1 - s) * d * m",
+       "s * d + (1 - s) * d * m"
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "int": [
+       "(1 - s) * d + s * d * m",
+       "(1 - s) * d + s * d * m"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "a / p - b / q > 0"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p != q",
+    "max(p, q) / min(p, q) == floor(max(p, q) / min(p, q))",
+    "(a * q - b * p) / (p * q) == a / p - b / q"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ − $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[a / p - b / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-different-l1",
+   "topic": "Number",
+   "subtopic": "Add fractions with different denominators",
+   "difficulty": 1,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5b Add fractions with different denominators",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "different denominators",
+    "unlike denominators",
+    "lowest common multiple",
+    "common denominator",
+    "fractions"
+   ],
+   "vars": [
+    [
+     "p",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "choose": [
+       3,
+       5,
+       7
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "p != q",
+    "gcd(p, q) == 1",
+    "a / p + b / q < 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "gcd(p, q) == 1"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[a / p + b / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-different-l2",
+   "topic": "Number",
+   "subtopic": "Add fractions with different denominators",
+   "difficulty": 2,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5b Add fractions with different denominators",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "different denominators",
+    "unlike denominators",
+    "lowest common multiple",
+    "common denominator",
+    "fractions"
+   ],
+   "vars": [
+    [
+     "p",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5,
+       6,
+       7
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "choose": [
+       3,
+       4,
+       5,
+       7,
+       8,
+       9
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "p != q",
+    "gcd(p, q) == 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "gcd(p, q) == 1"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[a / p + b / q|mixed]]$"
+  },
+  {
+   "id": "y7s3-add-different-l3",
+   "topic": "Number",
+   "subtopic": "Add fractions with different denominators",
+   "difficulty": 3,
+   "qtype": "fluency",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5b Add fractions with different denominators",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "different denominators",
+    "unlike denominators",
+    "lowest common multiple",
+    "common denominator",
+    "fractions"
+   ],
+   "vars": [
+    [
+     "p",
+     {
+      "choose": [
+       4,
+       6,
+       8,
+       9,
+       10
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "choose": [
+       6,
+       9,
+       10,
+       12,
+       15
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "gcd(p, q) > 1",
+    "max(p, q) / min(p, q) != floor(max(p, q) / min(p, q))"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "gcd(p, q) > 1"
+   ],
+   "text": "Work out $\\frac{[[a]]}{[[p]]}$ + $\\frac{[[b]]}{[[q]]}$",
+   "answer": "$[[a / p + b / q|mixed]]$"
+  },
+  {
+   "id": "y7s3-add-same-l4",
+   "topic": "Number",
+   "subtopic": "Add fractions with the same denominator",
+   "difficulty": 4,
+   "qtype": "problem",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S3a Add fractions with the same denominator",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "same denominator",
+    "common denominator",
+    "like denominators",
+    "fractions",
+    "exam style",
+    "problem"
+   ],
+   "vars": [
+    [
+     "q",
+     {
+      "int": [
+       3,
+       12
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "q",
+       "q"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, q) == 1",
+    "gcd(b, q) == 1",
+    "a + b < q"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p == q"
+   ],
+   "text": "Sam eats $\\frac{[[a]]}{[[p]]}$ of a pizza and Jo eats $\\frac{[[b]]}{[[q]]}$ of it. What fraction of the pizza do they eat altogether? (2 marks)",
+   "answer": "$[[a / p + b / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-multiple-l4",
+   "topic": "Number",
+   "subtopic": "Add fractions where one denominator is a multiple of the other",
+   "difficulty": 4,
+   "qtype": "problem",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5a Add fractions where one denominator is a multiple of the other",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "multiple",
+    "related denominators",
+    "one denominator a multiple of the other",
+    "fractions",
+    "halves",
+    "quarters",
+    "thirds",
+    "sixths",
+    "exam style",
+    "problem"
+   ],
+   "vars": [
+    [
+     "d",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5
+      ]
+     }
+    ],
+    [
+     "m",
+     {
+      "choose": [
+       2,
+       3
+      ]
+     }
+    ],
+    [
+     "s",
+     {
+      "int": [
+       0,
+       1
+      ]
+     }
+    ],
+    [
+     "p",
+     {
+      "int": [
+       "s * d + (1 - s) * d * m",
+       "s * d + (1 - s) * d * m"
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "int": [
+       "(1 - s) * d + s * d * m",
+       "(1 - s) * d + s * d * m"
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "a / p + b / q < 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "p != q",
+    "max(p, q) / min(p, q) == floor(max(p, q) / min(p, q))"
+   ],
+   "text": "A jug is $\\frac{[[a]]}{[[p]]}$ full of water. Mo pours in another $\\frac{[[b]]}{[[q]]}$ of a jug. What fraction of the jug is full now? (2 marks)",
+   "answer": "$[[a / p + b / q|frac]]$"
+  },
+  {
+   "id": "y7s3-add-different-l4",
+   "topic": "Number",
+   "subtopic": "Add fractions with different denominators",
+   "difficulty": 4,
+   "qtype": "problem",
+   "year": "Y7",
+   "source": "Y7 Summer B3 Add and subtract fractions · S5b Add fractions with different denominators",
+   "keywords": [
+    "add",
+    "adding",
+    "sum",
+    "plus",
+    "different denominators",
+    "unlike denominators",
+    "lowest common multiple",
+    "common denominator",
+    "fractions",
+    "exam style",
+    "problem"
+   ],
+   "vars": [
+    [
+     "p",
+     {
+      "choose": [
+       2,
+       3,
+       4,
+       5
+      ]
+     }
+    ],
+    [
+     "q",
+     {
+      "choose": [
+       3,
+       5,
+       7
+      ]
+     }
+    ],
+    [
+     "a",
+     {
+      "int": [
+       1,
+       "p - 1"
+      ]
+     }
+    ],
+    [
+     "b",
+     {
+      "int": [
+       1,
+       "q - 1"
+      ]
+     }
+    ]
+   ],
+   "where": [
+    "gcd(a, p) == 1",
+    "gcd(b, q) == 1",
+    "p != q",
+    "gcd(p, q) == 1",
+    "a / p + b / q < 1"
+   ],
+   "check": [
+    "(a * q + b * p) / (p * q) == a / p + b / q",
+    "gcd(p, q) == 1"
+   ],
+   "text": "On Monday Ava reads $\\frac{[[a]]}{[[p]]}$ of a book. On Tuesday she reads $\\frac{[[b]]}{[[q]]}$ of it. What fraction of the book has she read? (2 marks)",
+   "answer": "$[[a / p + b / q|frac]]$"
+  }
+ ]
+}

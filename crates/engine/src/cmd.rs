@@ -23,6 +23,7 @@ pub mod merge;
 pub mod picture_style;
 pub mod points;
 pub mod practice;
+pub mod question_set;
 pub mod recolor;
 pub mod reuse;
 pub mod review;
@@ -175,6 +176,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(get_ready::specs());
         v.extend(teacher_ink::specs());
         v.extend(practice::specs());
+        v.extend(question_set::specs());
         v.extend(exam::specs());
         v.extend(exam_library::specs());
         v.extend(hub_bank::specs());

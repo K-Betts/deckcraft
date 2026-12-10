@@ -41,6 +41,10 @@ pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect,
         return;
     }
     let index = show.state.slide;
+    if doc.slides.get(index).is_some_and(|sl| deckcraft_engine::cmd::question_set::SetState::of(sl).is_some()) {
+        set_button(app, show, ui, slide, now, index);
+        return;
+    }
     let Some(state) = doc.slides.get(index).and_then(|sl| State::of(sl)) else { return };
     let full = state.questions.len() >= MAX_QUESTIONS || state.is_example();
     let mut asked = None;
@@ -88,6 +92,23 @@ pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect,
         }
     }
     if app.run("slide.practice", p).is_ok() {
+        refresh(app, show, index, now);
+    }
+}
+
+/// On a question set: **Reroll** at the top right gives new questions and answers, and the
+/// slide starts again with the answers hidden.
+fn set_button(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect, now: f64, index: usize) {
+    use crate::maths::reroll_overlay;
+    let at = reroll_overlay::place(slide, 1.0);
+    let mut clicked = false;
+    egui::Area::new(Id::unique("question_set_reroll_show")).order(Order::Foreground).fixed_pos(at.min).show(ui.ctx(), |ui| {
+        let at = Rect::from_min_size(ui.max_rect().min, at.size());
+        ui.allocate_rect(at, egui::Sense::hover());
+        clicked = reroll_overlay::pill(ui, at, egui::Color32::WHITE, egui::Color32::from_rgba_premultiplied(18, 20, 25, 225)).clicked();
+    });
+    show.practice_bar = Some(at.expand(4.0));
+    if clicked && reroll_overlay::reroll(app, index) {
         refresh(app, show, index, now);
     }
 }

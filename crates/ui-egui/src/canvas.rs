@@ -105,6 +105,8 @@ pub(crate) fn show(app: &mut SlideApp, ui: &mut Ui) {
             // PLAN: assumed pub(super) fn slide_gifs(app: &mut SlideApp, now: f64) -> Vec<crate::media::Gif> (canvas-w7)
             let gifs = picture::slide_gifs(app, ui.input(|input| input.time));
             media::gif_buttons(app, ui, &space, &gifs);
+            // Fork hook: the Reroll button on a question set slide (drawn, never a shape).
+            crate::maths::reroll_overlay::editor(app, ui);
         }
         if let Some(pass) = tool_pass(&body.env) {
             let result = if !app.anim_preview_active()

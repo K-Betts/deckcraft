@@ -134,6 +134,27 @@ and all questions baked into the app.
   screens and a real baked build have not been looked at on the Mac (binary grows by about 200 MB
   of exam pictures).
 
+## Question sets: decisions taken while unattended (2026-12-10, owner to confirm)
+
+Owner asked for a way to choose practice and exam questions "where i could click reroll and then
+have a new set of similar questions" (branch `feat/question-set-reroll`).
+
+- **One skill per set**, at one level (Support, Core, Stretch; Exam style when the skill has it),
+  4 to 12 questions (default 12), lettered a), b)… down each column. Columns: auto (by count and
+  length) or 1–3. Title defaults to the skill's name and follows a skill change unless typed.
+- **Answers** are always in the speaker notes; an answers slide after the set is optional (off by
+  default).
+- **Reroll keeps the boxes**: new text goes into the boxes already on the slide, so a teacher's moves
+  stay; a new count, columns or title redraws the slide.
+- **Only template questions** (new numbers each time) and none that need a figure can be in a set.
+- **Exam questions**: the pane's Another question keeps the slide's strand, skill and tier.
+- **Practice Questions and Exam Question dialogs stay** for now; the pane may replace them later.
+- **v2 (owner's flow):** Insert › Questions is a type-a-skill dialog (default 8 questions). Each
+  answer is on the slide after its question and appears on a click; the old answers slide stays as
+  an option in the pane. The slide's Reroll button shows while editing, and in the show when the
+  pointer moves (like the practice bar), so it does not sit on the board all lesson. A statement
+  answer ("x = 3") stands apart from its question; a sum's answer follows "= ".
+
 ## Tidy writing: decisions still open (owner)
 
 Teacher Mode can turn trained handwriting into typed text (button in the pen's choices). Not yet

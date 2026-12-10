@@ -23,6 +23,7 @@ pub const STARTER_FILES: &[&str] = &[
     include_str!("../../../assets/questions/y7-spring-b2-fractions-decimals-percentages.json"),
     include_str!("../../../assets/questions/y7-spring-b4-fractions-percentages-of-amounts.json"),
     include_str!("../../../assets/questions/y7-summer-b3-add-subtract-fractions.json"),
+    include_str!("../../../assets/questions/y7-summer-b3-adding-fractions-steps.json"),
     include_str!("../../../assets/questions/y7-spring-b1-graphing-data.json"),
     include_str!("../../../assets/questions/y7-spring-b3-directed-number.json"),
     include_str!("../../../assets/questions/y7-spring-b5-perimeter-area.json"),
