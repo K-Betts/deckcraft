@@ -10,12 +10,6 @@ use crate::SlideApp;
 pub(crate) type PickDone = Box<dyn FnOnce(&mut SlideApp, Picked)>;
 
 impl SlideApp {
-    /// Shows a picker and runs `then` with its answer.
-    pub(crate) fn pick_then(&mut self, request: PickRequest, then: impl FnOnce(&mut SlideApp, Picked) + 'static) {
-        let ticket = self.host.files().pick(request);
-        self.picks.push((ticket, Box::new(then)));
-    }
-
     /// Saves `bytes` where the user chooses (a download in the browser), then runs `then`.
     pub(crate) fn save_then(&mut self, request: PickRequest, bytes: Vec<u8>, then: impl FnOnce(&mut SlideApp, Picked) + 'static) {
         let ticket = self.host.files().save(request, bytes);

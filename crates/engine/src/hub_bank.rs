@@ -1,30 +1,32 @@
-//! Question banks imported from the Y11 revision hub, used in place of the built-in bank.
+//! The Y11 revision hub's questions, baked into a private build of DeckCraft.
 //!
 //! `tools/hub-import/hub_import.py` reads the hub's checked practice recipes and its exam bank from
 //! their folders on the teacher's computer and writes them, in DeckCraft's own formats, to a folder
-//! beside the app's settings (see [`DIR`]): `questions.json` (a question bank of templates),
-//! `manifest.json` (where from, when) and `exam/` (a Question Library folder). Those questions are
-//! the school's and an exam board's, so they never ship with DeckCraft: a private web build may
-//! carry them, the public one never does (`packaging/web/check-public.sh` looks for the importer's
-//! format mark, `deckcraft-hub-bank/1`, which this code must therefore never contain).
+//! outside any repository: `questions.json` (a question bank of templates), `manifest.json` (where
+//! from, when), `exam/items/exam/hub.json` (the exam questions) and `exam/derived/exam_crops/`
+//! (their pictures). A private build reads that folder at build time (`DECKCRAFT_HUB_BANK`, see
+//! `apps/deckcraft/build.rs` and `apps/deckcraft-web/build.rs`) and gives the text here
+//! ([`from_parts`]). Nothing is read at run time and nothing is imported from inside the app.
 //!
-//! The hub covers GCSE (Years 10 and 11). For any year group it has no questions for, the
-//! built-in questions stay in use ([`with_fallback`]), so Years 7 to 9 lose nothing.
+//! Those questions are the school's and an exam board's, so they never ship with DeckCraft: the
+//! repository, the public web build and public releases have none, and run with the built-in
+//! practice questions and no exam questions. `packaging/web/check-public.sh` looks for the
+//! importer's format mark, `deckcraft-hub-bank/1`, which this code must therefore never contain.
+//!
+//! The hub's practice questions cover GCSE (Years 10 and 11); for any year group it has none for,
+//! the built-in questions stay in use ([`with_fallback`]), so Years 7 to 9 lose nothing. Its exam
+//! questions are the only exam questions DeckCraft has; they carry a strand and a skill, no year.
 //! Malformed entries are skipped and counted, never fatal.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use serde_json::Value;
 
+use crate::exam_library::{self, Item};
 use crate::questions::{self, Bank, Question};
 use crate::template::Template;
 
-/// The folder, inside the app's settings folder, the importer writes to.
-pub const DIR: &str = "hub";
-pub const BANK_FILE: &str = "questions.json";
-pub const MANIFEST_FILE: &str = "manifest.json";
-/// The Question Library folder inside [`DIR`] (`items/exam/*.json`, `derived/exam_crops/*.png`).
-pub const EXAM_DIR: &str = "exam";
 /// Who the questions are from, when the manifest does not say.
 pub const DEFAULT_LABEL: &str = "Y11 revision hub";
 
@@ -32,25 +34,57 @@ const MAX_BYTES: usize = 32 << 20;
 const MAX_ENTRIES: usize = 20_000;
 const MAX_TEXT: usize = 600;
 
-/// An imported bank, ready to use.
+/// Where an exam question's picture comes from.
+#[derive(Clone, Debug, Default)]
+pub enum Pictures {
+    /// None: the exam questions cannot be put on a slide.
+    #[default]
+    None,
+    /// Inside the app: the picture's bytes by file name (`<paper>-Q<n>.png`).
+    Baked(fn(&str) -> Option<&'static [u8]>),
+    /// Files in a folder, by name: a private web site serves them beside the app (fetched as they
+    /// are needed); tests use a scratch folder.
+    Folder(String),
+}
+
+impl Pictures {
+    /// The picture called `name`. In the browser a picture still on its way is an error whose
+    /// text is `web_files::LOADING`.
+    pub fn get(&self, name: &str) -> Result<Cow<'static, [u8]>, String> {
+        if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+            return Err(format!("{name}: not a picture name"));
+        }
+        match self {
+            Pictures::None => Err("this copy of DeckCraft has no exam question pictures".into()),
+            Pictures::Baked(find) => find(name).map(Cow::Borrowed).ok_or_else(|| format!("no picture {name} in this copy of DeckCraft")),
+            Pictures::Folder(dir) => crate::io::read_file(&format!("{}/{name}", dir.trim_end_matches('/'))).map(Cow::Owned),
+        }
+    }
+}
+
+/// The revision hub's questions, ready to use.
 #[derive(Clone, Debug)]
 pub struct HubBank {
-    /// The hub's questions plus the built-in ones for year groups the hub does not cover.
+    /// The hub's practice questions plus the built-in ones for year groups the hub does not cover.
     pub bank: Bank,
     /// Who the questions are from, e.g. “Y11 revision hub”.
     pub label: String,
     /// When they were imported, as the importer wrote it (may be empty).
     pub imported_at: String,
-    /// Questions and templates taken from the hub.
+    /// Practice questions and templates taken from the hub.
     pub from_hub: usize,
     /// Entries left out because they were malformed, repeated or failed their own checks.
     pub skipped: usize,
-    /// Year groups whose questions still come from the built-in bank.
+    /// Year groups whose practice questions still come from the built-in bank.
     pub fallback_years: Vec<String>,
-    /// The Question Library folder that came with it, when there is one with questions in it.
-    pub exam_dir: Option<String>,
-    /// Usable exam questions in [`HubBank::exam_dir`].
-    pub exam_count: usize,
+    /// The hub's exam questions that can be used (checked, and with a picture when the pictures
+    /// are in the app), by paper and question number.
+    pub exam: Vec<Item>,
+    /// Where the exam questions' pictures come from.
+    pub pictures: Pictures,
+    /// Built into this copy of the app (a private Mac build): an update published for everyone
+    /// would not have these questions.
+    pub baked: bool,
 }
 
 impl HubBank {
@@ -63,9 +97,14 @@ impl HubBank {
             "questions": self.from_hub,
             "skipped": self.skipped,
             "fallbackYears": self.fallback_years,
-            "exam": self.exam_count,
-            "examDir": self.exam_dir,
+            "exam": self.exam.len(),
+            "baked": self.baked,
         })
+    }
+
+    /// The exam question with this id.
+    pub fn exam_item(&self, id: &str) -> Option<&Item> {
+        self.exam.iter().find(|i| i.id == id)
     }
 }
 
@@ -147,94 +186,38 @@ fn template_year(t: &Template) -> String {
     Question { year: t.year.clone(), source: t.source.clone(), ..Question::default() }.year_group()
 }
 
-/// An imported bank from its files' text: `bank` (`questions.json`) and, when there is one, the
-/// `manifest`. The built-in bank fills the year groups the hub does not cover.
-pub fn from_text(bank: &str, manifest: Option<&str>) -> Result<HubBank, String> {
-    let (hub, skipped) = parse_lenient(bank)?;
+/// The hub's questions from the importer's files' text: `bank` (`questions.json`), `manifest`
+/// (`manifest.json`) and `exam` (`exam/items/exam/hub.json`), any of which may be missing, and
+/// where the exam pictures are. The built-in bank fills the year groups the hub does not cover.
+/// Fails when there is nothing usable at all, or a file is not what it should be.
+pub fn from_parts(bank: Option<&str>, manifest: Option<&str>, exam: Option<&str>, pictures: Pictures) -> Result<HubBank, String> {
+    let (hub, skipped) = match bank.filter(|t| !t.trim().is_empty()) {
+        Some(text) => parse_lenient(text)?,
+        None => (Bank { version: 1, note: String::new(), questions: vec![], templates: vec![] }, 0),
+    };
     let from_hub = hub.questions.len() + hub.templates.len();
-    if from_hub == 0 {
-        return Err(format!("the imported question bank has no usable questions ({skipped} left out)"));
+    let mut items = match exam.filter(|t| !t.trim().is_empty()) {
+        Some(text) => {
+            if text.len() > MAX_BYTES {
+                return Err("the revision hub's exam questions are too large".into());
+            }
+            exam_library::parse_sorted(text)?
+        }
+        None => vec![],
+    };
+    items.retain(Item::usable);
+    if let Pictures::Baked(find) = &pictures {
+        items.retain(|i| find(&i.crop_name()).is_some());
+    }
+    items.truncate(MAX_ENTRIES);
+    if from_hub == 0 && items.is_empty() {
+        return Err(format!("the revision hub's questions have nothing usable ({skipped} left out)"));
     }
     let m: Value = manifest.and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
     let field = |k: &str, max: usize| m.get(k).and_then(Value::as_str).map(|s| s.chars().take(max).collect::<String>()).unwrap_or_default();
     let label = Some(field("label", 60)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_LABEL.to_string());
-    let (bank, fallback_years) = with_fallback(hub, questions::starter()?);
-    Ok(HubBank { bank, label, imported_at: field("importedAt", 40), from_hub, skipped, fallback_years, exam_dir: None, exam_count: 0 })
-}
-
-/// The imported bank in the folder `dir` (see [`DIR`]), with its Question Library when it has one.
-pub fn load_dir(dir: &str) -> Result<HubBank, String> {
-    let dir = dir.trim_end_matches('/');
-    let read = |name: &str| -> Result<String, String> {
-        let bytes = crate::io::read_file(&format!("{dir}/{name}"))?;
-        String::from_utf8(bytes).map_err(|_| format!("{name} is not text"))
-    };
-    let bank = read(BANK_FILE).map_err(|_| format!("no imported question bank in {dir}"))?;
-    let mut hub = from_text(&bank, read(MANIFEST_FILE).ok().as_deref())?;
-    let exam = format!("{dir}/{EXAM_DIR}");
-    if let Ok(items) = crate::exam_library::load_dir(&exam) {
-        hub.exam_count = items.iter().filter(|i| i.usable()).count();
-        if hub.exam_count > 0 {
-            hub.exam_dir = Some(exam);
-        }
-    }
-    Ok(hub)
-}
-
-/// The importer, carried in the app so a teacher needs no copy of the repository.
-#[cfg(not(target_arch = "wasm32"))]
-const IMPORTER: &str = include_str!("../../../tools/hub-import/hub_import.py");
-
-/// Where Python 3 is: the system's first, as an app started from the Dock has a short `PATH`.
-#[cfg(not(target_arch = "wasm32"))]
-fn python() -> &'static str {
-    ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).is_file())
-        .unwrap_or("python3")
-}
-
-/// Run the importer into `dir`, reading the revision site and the hub from their folders (the
-/// importer's defaults when `None`). Returns its report (counts only). Slow: it reads the whole
-/// bank and links thousands of pictures, so a window runs it on a thread of its own; it needs no
-/// session. Every failure, a missing Python included, comes back as a sentence, never a panic.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn run_importer(dir: &str, revision_site: Option<&str>, hub: Option<&str>) -> Result<String, String> {
-    run_importer_with(python(), dir, revision_site, hub)
-}
-
-/// [`run_importer`] with the Python to use.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn run_importer_with(python: &str, dir: &str, revision_site: Option<&str>, hub: Option<&str>) -> Result<String, String> {
-    use std::io::Write as _;
-    use std::process::{Command, Stdio};
-    let mut cmd = Command::new(python);
-    // -I: ignore the environment and the current folder, so nothing but the importer runs.
-    cmd.args(["-I", "-", "--out", dir]);
-    if let Some(v) = revision_site {
-        cmd.args(["--revision-site", v]);
-    }
-    if let Some(v) = hub {
-        cmd.args(["--hub", v]);
-    }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("Python 3 is needed to import the questions and could not be started ({e})"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // A failed write shows as the importer failing, below.
-        let _ = stdin.write_all(IMPORTER.as_bytes());
-    }
-    let out = child.wait_with_output().map_err(|e| format!("the importer stopped: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("the importer failed").trim();
-        let last: String = last.chars().take(300).collect();
-        return Err(format!("the import did not finish, so the questions in use are unchanged: {last}"));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    let (bank, fallback_years) = if from_hub > 0 { with_fallback(hub, questions::starter()?) } else { (questions::starter()?, vec![]) };
+    Ok(HubBank { bank, label, imported_at: field("importedAt", 40), from_hub, skipped, fallback_years, exam: items, pictures, baked: false })
 }
 
 #[cfg(test)]
@@ -269,7 +252,7 @@ mod tests {
         for text in ["", "{", "[]", "{\"version\": 2}", "\"x\""] {
             assert!(parse_lenient(text).is_err(), "{text}");
         }
-        assert!(from_text(&bank(vec![]), None).is_err());
+        assert!(from_parts(Some(&bank(vec![])), None, None, Pictures::None).is_err());
     }
 
     #[test]
@@ -286,19 +269,51 @@ mod tests {
         assert!(years.contains(&"Y7".to_string()) && !years.contains(&"Y11".to_string()));
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn a_missing_python_is_a_sentence_not_a_crash() {
-        let e = run_importer_with("/no/such/python3", "/no/such/dir", None, None).unwrap_err();
-        assert!(e.contains("Python 3"), "{e}");
+    fn the_manifest_names_the_source() {
+        let hub =
+            from_parts(Some(&bank(vec![template("hub-1", "Y11")])), Some(r#"{"label": "My hub", "importedAt": "2026-12-09"}"#), None, Pictures::None)
+                .unwrap();
+        assert_eq!(hub.label, "My hub");
+        assert_eq!(hub.from_hub, 1);
+        let plain = from_parts(Some(&bank(vec![template("hub-1", "Y11")])), Some("{damaged"), None, Pictures::None).unwrap();
+        assert_eq!(plain.label, DEFAULT_LABEL);
+    }
+
+    fn exam_file() -> String {
+        let item = |n: u32, status: &str| {
+            json!({"id": format!("exam-TEST-1H-Q{n}"), "kind": "question", "tier": "Higher", "status": status, "text": "",
+                   "parts": [], "answer": "x = 1", "source": {"record": "TEST-1H", "question": n},
+                   "exam": {"exam_board": "Test board", "calculator": "calculator", "total_marks": 3, "paper": "1H",
+                            "strand": "Algebra", "topic": "Made-up skill", "source_type": "past_paper"}})
+        };
+        json!({"schema": "maths-workspace.items/2", "items": [item(2, "checked"), item(1, "checked"), item(3, "needs_person")]}).to_string()
+    }
+
+    fn only_q1(name: &str) -> Option<&'static [u8]> {
+        (name == "TEST-1H-Q1.png").then_some(b"png".as_slice())
     }
 
     #[test]
-    fn the_manifest_names_the_source() {
-        let hub = from_text(&bank(vec![template("hub-1", "Y11")]), Some(r#"{"label": "My hub", "importedAt": "2026-12-09"}"#)).unwrap();
-        assert_eq!(hub.label, "My hub");
-        assert_eq!(hub.from_hub, 1);
-        let plain = from_text(&bank(vec![template("hub-1", "Y11")]), Some("{damaged")).unwrap();
-        assert_eq!(plain.label, DEFAULT_LABEL);
+    fn exam_questions_alone_are_enough_and_held_back_or_unpictured_ones_are_left_out() {
+        let hub = from_parts(None, None, Some(&exam_file()), Pictures::None).unwrap();
+        assert_eq!(hub.from_hub, 0);
+        assert_eq!(hub.exam.iter().map(|i| i.question).collect::<Vec<_>>(), vec![1, 2], "in paper order, the held-back one left out");
+        assert!(!hub.bank.templates.is_empty(), "the built-in practice questions stay in use");
+        let baked = from_parts(None, None, Some(&exam_file()), Pictures::Baked(only_q1)).unwrap();
+        assert_eq!(baked.exam.len(), 1, "a baked question with no picture is left out");
+        assert_eq!(baked.pictures.get("TEST-1H-Q1.png").unwrap().as_ref(), b"png");
+        assert!(baked.pictures.get("TEST-1H-Q2.png").is_err());
+        assert!(baked.pictures.get("../x.png").is_err());
+        assert!(Pictures::None.get("TEST-1H-Q1.png").is_err());
+        assert_eq!(baked.status()["exam"], 1);
+    }
+
+    #[test]
+    fn nothing_usable_or_damaged_exam_files_are_refused_without_panic() {
+        assert!(from_parts(None, None, None, Pictures::None).is_err());
+        assert!(from_parts(Some(""), Some(""), Some(""), Pictures::None).is_err());
+        assert!(from_parts(None, None, Some("{damaged"), Pictures::None).is_err());
+        assert!(from_parts(None, None, Some("[]"), Pictures::None).is_err());
     }
 }

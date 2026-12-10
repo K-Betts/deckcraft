@@ -32,6 +32,17 @@ class CheckPublicTests(unittest.TestCase):
             (Path(d) / "app_bg.wasm").write_bytes(b"\0asm" + json.dumps({"hubBank": bank}).encode())
             self.assertEqual(check(Path(d)), 1)
 
+    def test_an_app_with_a_bank_baked_into_its_binary_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            # As apps/deckcraft/build_hub.rs bakes it: the manifest's text inside the binary.
+            macos = Path(d) / "DeckCraft.app" / "Contents" / "MacOS"
+            macos.mkdir(parents=True)
+            manifest = json.dumps({"format": hub_import.FORMAT, "label": "made up"}).encode()
+            (macos / "DeckCraft").write_bytes(b"\xcf\xfa\xed\xfe\0\0" + manifest + b"\0\x89PNG")
+            self.assertEqual(check(Path(d) / "DeckCraft.app"), 1)
+            (macos / "DeckCraft").write_bytes(b"\xcf\xfa\xed\xfe\0\0 no questions here")
+            self.assertEqual(check(Path(d) / "DeckCraft.app"), 0)
+
     def test_a_site_with_the_exam_library_beside_it_fails(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "exam").mkdir()

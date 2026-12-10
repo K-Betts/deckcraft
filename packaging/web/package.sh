@@ -13,7 +13,7 @@ HERE="$ROOT/packaging/web"
 
 # The public site must never carry a school's material (apps/deckcraft-web/build.rs reads it only
 # from these variables; deploy-private.sh sets them for the private site).
-for var in DECKCRAFT_WEB_SCHOOL DECKCRAFT_WEB_CURRICULUM DECKCRAFT_WEB_EXAM; do
+for var in DECKCRAFT_WEB_SCHOOL DECKCRAFT_WEB_CURRICULUM DECKCRAFT_HUB_BANK; do
   if [[ -n "${!var:-}" ]]; then
     echo "error: $var is set; that builds a private site. Unset it to package the public one." >&2
     exit 1

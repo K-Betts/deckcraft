@@ -93,31 +93,46 @@ Full status log, one row per landed task: [docs/maths-history.md](docs/maths-his
 - Exam Question slides and the Question Library, on Insert (Maths pack), on the Mac and the web.
 - Web build runs in the browser and installs as an offline web app; a private copy runs on a Raspberry Pi behind a staff password.
 - Local Mac install (`packaging/macos/install-local.sh`) with in-app updates.
-- Questions from the Y11 revision hub (2026-12-09, branch `feat/hub-question-banks`): when imported,
-  the hub's checked GCSE practice recipes replace the built-in Year 10 and 11 questions and its exam
-  bank becomes the Question Library; see "Revision hub question banks" below.
+- Questions from the Y11 revision hub (2026-12-09/10, branch `feat/hub-question-banks`): baked into
+  a private build, the hub's checked GCSE practice recipes replace the built-in Year 10 and 11
+  questions and its exam bank is the only source of exam questions; see "Revision hub question banks" below.
 
-## Revision hub question banks (decisions taken unattended, 2026-12-09; owner to confirm)
+## Revision hub question banks (owner's direction 2026-12-10; first built unattended 2026-12-09)
 
-The owner asked for DeckCraft to use the Y11 revision hub's question bank and exam question bank
-instead of its own. Built as the safe reading of that request:
+Owner, after trying the demo: exam questions only from the revision hub, tagged by skill not year,
+and all questions baked into the app.
 
-- **Importer, local only.** `tools/hub-import/hub_import.py` (standard library; also carried inside
-  the Mac app) reads revision-site's recipes that passed its maths check (`check_status` pass or
-  warn, GCSE only: the same gate as the hub's `quizexp.py`) and its exam bank (`content/bank/exam.json`
-  and pictures), and writes DeckCraft's own formats to `~/Library/Application Support/DeckCraft/hub/`.
-  It refuses to write inside a git repository and prints counts only.
-- **Replaces, with a fallback.** When an import is present it is used by Practice Questions, Get
-  Ready, Exam Question, Manage Questions and the Question Library. The built-in questions stay for
-  the year groups the hub does not cover (Years 7 to 9); nothing built in was deleted. Manage
-  Questions shows "Questions from: …", and has Use built-in questions and Re-import buttons.
-- **Incoming exam recipes** (`y11-revision-hub/exam-bank-incoming/*.zip`) are only counted: none
-  has passed revision-site's check yet, so none is used ("maths must be right").
-- **Web:** `deploy-private.sh` bakes an import into the private build; `package.sh` refuses to
-  build the public site with school material and `check-public.sh` fails if one is in it.
-- **Open for the owner:** whether Key Stage 3 recipes should come from the hub too; whether the
-  incoming exam recipes should be checked in revision-site first; the import has not been run into
-  the real settings folder (only a dry run), and the screens have not been looked at on the Mac.
+- **Importer, local only.** `tools/hub-import/hub_import.py` reads revision-site's recipes that
+  passed its maths check (pass or warn, GCSE only: the hub's `quizexp.py` gate) and its exam bank
+  (`content/bank/exam.json` and pictures), and writes DeckCraft's formats to
+  `~/Library/Application Support/DeckCraft/hub/`. It refuses to write inside a git repository and
+  prints counts only. It is now only a build step: the app no longer runs it.
+- **Baked in at build time.** `DECKCRAFT_HUB_BANK=<importer output>` makes `apps/deckcraft/build_hub.rs`
+  pack the practice bank, the exam questions and every exam picture into the Mac binary (and
+  `apps/deckcraft-web/build.rs` the JSON into a private web build; the pictures go beside the private
+  site). `packaging/macos/install-local.sh` and `update-local.sh` set it by default
+  (`packaging/macos/hub-bank.sh`; importer run first if the folder is empty; `DECKCRAFT_HUB_BANK=none`
+  to leave out). Unset, as in CI and every public build, the app has the built-in practice
+  questions and no exam questions, and says so.
+- **Exam questions = hub only, by strand and skill.** Removed: the Question Library's folder
+  chooser and "Use my own folder", reading any curriculum-library exam folder, the year-sat filter,
+  and Exam Question's exam-style questions generated from the (year-tagged) practice bank. Exam
+  Question now offers the hub's questions by strand, skill and tier (or a blank one to type into);
+  the Question Library browses them by strand, skill, tier, paper and marks. The slide footer still
+  names the paper (series and year), as attribution.
+- **Removed run-time switches:** Re-import, Use built-in questions, Use revision hub questions
+  (and `bank.hubImport`, `bank.useBuiltIn`, `app.reimportQuestions`, `app.useHubQuestions`,
+  `app.useBuiltInQuestions`). Built-in practice templates for Years 7 to 9 stay.
+- **Updates.** A baked copy never installs a published update (which has no hub questions): the
+  Update dialog explains and points to `update-local.sh`; checking still works. Owner to decide if
+  baked copies should instead update from a private source.
+- **Never public.** `check-public.sh` (now also run on the `.app` by `package.sh` when not baking)
+  fails on the importer's format mark, which every bake carries; `package.sh` refuses
+  `DECKCRAFT_HUB_BANK` in CI, `nightly.sh` and the public web `package.sh` refuse it outright.
+- **Incoming exam recipes** (`exam-bank-incoming/*.zip`) are only counted; none is used.
+- **Open for the owner:** Key Stage 3 recipes from the hub; checking the incoming exam recipes; the
+  screens and a real baked build have not been looked at on the Mac (binary grows by about 200 MB
+  of exam pictures).
 
 ## Tidy writing: decisions still open (owner)
 

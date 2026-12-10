@@ -1,18 +1,18 @@
-//! Where the maths commands' questions come from: the built-in bank, or the banks imported from
-//! the Y11 revision hub (see `crate::hub_bank`).
+//! Where the maths commands' questions come from: the built-in bank, or the Y11 revision hub's
+//! questions when this build has them baked in (see `crate::hub_bank`).
 //!
-//! `bank.hubImport` runs the importer (`tools/hub-import/hub_import.py`, carried inside the app)
-//! on the hub's folders and loads what it wrote; `bank.hubLoad` loads an earlier import;
-//! `bank.useBuiltIn` goes back to the built-in questions; `bank.source` says which is in use.
-//! Practice Questions, Get Ready and Exam Question use the loaded bank whenever they are not
-//! given one of their own.
+//! The app gives the baked questions to the session as it starts (`bank.hubLoad` with their text,
+//! or the host directly when the pictures are inside the app); `bank.source` says which questions
+//! are in use. Practice Questions and Get Ready use the hub's practice questions whenever they are
+//! not given a bank of their own; Exam Question and the Question Library use its exam questions,
+//! the only exam questions there are.
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use super::{CommandSpec, always, bad, cmd, str_param};
-use crate::hub_bank::{self, HubBank};
+use crate::hub_bank::{self, Pictures};
 use crate::{Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -22,35 +22,25 @@ pub fn specs() -> Vec<CommandSpec> {
             "Question Source",
             [],
             None,
-            "{} → {source: hub|built-in, label, questions, skipped?, fallbackYears?, exam?, importedAt?}",
+            "{} → {source: hub|built-in, label, questions, skipped?, fallbackYears?, exam: n, importedAt?, baked?}",
             always,
             source
         ),
         cmd!(
             query "bank.hubLoad",
-            "Use Imported Revision Hub Questions",
+            "Use the Revision Hub Questions",
             [],
             None,
-            "{dir?: the imported folder (settings folder/hub), json?: questions.json text, manifest?: manifest.json text} (at least one key) → the source, as bank.source",
+            "{json?: questions.json text, manifest?: manifest.json text, examJson?: the exam questions' file text, pictures?: the folder their pictures are in} (json or examJson) → the source, as bank.source",
             always,
             hub_load
-        ),
-        cmd!(query "bank.useBuiltIn", "Use Built-in Questions", [], None, "{} → the source, as bank.source", always, use_built_in),
-        cmd!(
-            query "bank.hubImport",
-            "Re-import Revision Hub Questions",
-            [],
-            None,
-            "{dir: where to write the import (settings folder/hub), revisionSite?: folder, hub?: folder} → {report: counts, …the source}",
-            always,
-            hub_import
         ),
     ]
 }
 
 fn built_in_status() -> Value {
     let n = crate::questions::starter().map(|b| b.questions.len() + b.templates.len()).unwrap_or(0);
-    json!({"source": "built-in", "label": "Built-in questions", "questions": n})
+    json!({"source": "built-in", "label": "Built-in questions", "questions": n, "exam": 0})
 }
 
 fn status(s: &Session) -> Value {
@@ -61,41 +51,16 @@ fn source(s: &mut Session, _p: &Value) -> Result<Value> {
     Ok(status(s))
 }
 
-fn install(s: &mut Session, hub: HubBank) -> Value {
-    s.hub_bank = Some(Arc::new(hub));
-    status(s)
-}
-
 fn hub_load(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "bank.hubLoad";
-    let hub = match (str_param(p, "json"), str_param(p, "dir")) {
-        (Some(text), _) => hub_bank::from_text(text, str_param(p, "manifest")),
-        (None, Some(dir)) => hub_bank::load_dir(dir),
-        (None, None) => return Err(bad(CMD, "give `dir` or `json`")),
+    let (bank, exam) = (str_param(p, "json"), str_param(p, "examJson"));
+    if bank.is_none() && exam.is_none() {
+        return Err(bad(CMD, "give `json` or `examJson`"));
     }
-    .map_err(|e| bad(CMD, e))?;
-    Ok(install(s, hub))
-}
-
-fn use_built_in(s: &mut Session, _p: &Value) -> Result<Value> {
-    s.hub_bank = None;
+    let pictures = str_param(p, "pictures").filter(|d| !d.trim().is_empty()).map_or(Pictures::None, |d| Pictures::Folder(d.to_string()));
+    let hub = hub_bank::from_parts(bank, str_param(p, "manifest"), exam, pictures).map_err(|e| bad(CMD, e))?;
+    s.hub_bank = Some(Arc::new(hub));
     Ok(status(s))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn hub_import(s: &mut Session, p: &Value) -> Result<Value> {
-    const CMD: &str = "bank.hubImport";
-    let dir = str_param(p, "dir").filter(|d| !d.trim().is_empty()).ok_or_else(|| bad(CMD, "give `dir`, the folder to import into"))?;
-    let report = hub_bank::run_importer(dir, str_param(p, "revisionSite"), str_param(p, "hub")).map_err(|e| bad(CMD, e))?;
-    let hub = hub_bank::load_dir(dir).map_err(|e| bad(CMD, e))?;
-    let mut v = install(s, hub);
-    v["report"] = json!(report);
-    Ok(v)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn hub_import(_s: &mut Session, _p: &Value) -> Result<Value> {
-    Err(bad("bank.hubImport", "importing from the revision hub needs the Mac app; the web app uses what its site was published with"))
 }
 
 #[cfg(test)]
@@ -113,36 +78,6 @@ mod tests {
         .to_string()
     }
 
-    /// A folder of its own under the system's temporary folder, removed when dropped.
-    struct Scratch(std::path::PathBuf);
-
-    impl Scratch {
-        fn new() -> Scratch {
-            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!("deckcraft-hub-test-{}-{n}", std::process::id()));
-            std::fs::create_dir_all(&dir).unwrap();
-            Scratch(dir)
-        }
-
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn folder_with(bank: &str) -> Scratch {
-        let dir = Scratch::new();
-        std::fs::write(dir.path().join(crate::hub_bank::BANK_FILE), bank).unwrap();
-        std::fs::write(dir.path().join(crate::hub_bank::MANIFEST_FILE), r#"{"label": "Y11 revision hub"}"#).unwrap();
-        dir
-    }
-
     fn session() -> Session {
         let mut s = Session::new();
         s.execute("file.new", &json!({})).unwrap();
@@ -150,30 +85,25 @@ mod tests {
     }
 
     #[test]
-    fn practice_uses_the_imported_bank_once_loaded_and_the_built_in_one_after() {
+    fn practice_uses_the_hub_bank_once_loaded() {
         let mut s = session();
-        let dir = folder_with(&hub_bank_text());
-        let v = s.execute("bank.hubLoad", &json!({"dir": dir.path().to_string_lossy()})).unwrap();
+        assert_eq!(s.execute("bank.source", &json!({})).unwrap()["source"], "built-in");
+        assert!(s.execute("slide.practice", &json!({"skill": "Made-up unit", "seed": 3})).is_err(), "the built-in bank has no such skill");
+        let v = s.execute("bank.hubLoad", &json!({"json": hub_bank_text(), "manifest": r#"{"label": "Y11 revision hub"}"#})).unwrap();
         assert_eq!(v["source"], "hub");
         assert_eq!(s.execute("bank.source", &json!({})).unwrap()["questions"], 1);
         let made = s.execute("slide.practice", &json!({"skill": "Made-up unit", "count": 2, "seed": 3})).unwrap();
         assert!(made["questions"].as_array().unwrap().iter().all(|q| q == "hub-made-up"));
-        s.execute("bank.useBuiltIn", &json!({})).unwrap();
-        assert!(s.execute("slide.practice", &json!({"skill": "Made-up unit", "seed": 3})).is_err(), "the built-in bank has no such skill");
-        assert_eq!(s.execute("bank.source", &json!({})).unwrap()["source"], "built-in");
     }
 
     #[test]
-    fn a_missing_or_damaged_import_leaves_the_questions_in_use() {
+    fn a_damaged_bank_leaves_the_questions_in_use() {
         let mut s = session();
-        let good = folder_with(&hub_bank_text());
-        s.execute("bank.hubLoad", &json!({"dir": good.path().to_string_lossy()})).unwrap();
-        let empty = Scratch::new();
-        assert!(s.execute("bank.hubLoad", &json!({"dir": empty.path().to_string_lossy()})).is_err());
-        let damaged = folder_with("{\"version\": 1, \"templates\": [");
-        assert!(s.execute("bank.hubLoad", &json!({"dir": damaged.path().to_string_lossy()})).is_err());
+        s.execute("bank.hubLoad", &json!({"json": hub_bank_text()})).unwrap();
+        assert!(s.execute("bank.hubLoad", &json!({"json": "{\"version\": 1, \"templates\": ["})).is_err());
+        assert!(s.execute("bank.hubLoad", &json!({"examJson": "nonsense"})).is_err());
         assert!(s.execute("bank.hubLoad", &json!({})).is_err());
-        assert_eq!(s.execute("bank.source", &json!({})).unwrap()["source"], "hub", "the earlier import is still in use");
+        assert_eq!(s.execute("bank.source", &json!({})).unwrap()["source"], "hub", "the earlier bank is still in use");
     }
 
     #[test]
@@ -182,19 +112,5 @@ mod tests {
         s.execute("bank.hubLoad", &json!({"json": hub_bank_text()})).unwrap();
         let v = s.execute("slide.getReady", &json!({"slots": [{"skill": "Made-up unit"}], "count": 1, "seed": 1})).unwrap();
         assert!(v.to_string().contains("hub-made-up"), "{v}");
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn a_failed_import_says_so_and_changes_nothing() {
-        let mut s = session();
-        let nowhere = Scratch::new();
-        let out = Scratch::new();
-        let r = s.execute(
-            "bank.hubImport",
-            &json!({"dir": out.path().join("hub").to_string_lossy(), "revisionSite": nowhere.path().to_string_lossy(), "hub": nowhere.path().to_string_lossy()}),
-        );
-        assert!(r.is_err());
-        assert_eq!(s.execute("bank.source", &json!({})).unwrap()["source"], "built-in");
     }
 }

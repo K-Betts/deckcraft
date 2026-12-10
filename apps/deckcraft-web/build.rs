@@ -7,12 +7,11 @@
 //!   and the lesson templates in `Templates/`. Nothing else (recent files, the author's name,
 //!   folder paths) is read.
 //! - `DECKCRAFT_WEB_CURRICULUM`: a curriculum file, used in place of the one in `ui.json`.
-//! - `DECKCRAFT_WEB_EXAM=1`: the site has the exam question library beside it (`exam/`, put there
-//!   by `packaging/web/deploy-private.sh`); the app reads it from there.
-//! - The questions imported from the Y11 revision hub (`hub/questions.json` in the
-//!   `DECKCRAFT_WEB_SCHOOL` folder, written by `tools/hub-import/hub_import.py`) are built in
-//!   with the rest, unless `DECKCRAFT_WEB_HUB=0`. They are never in a build without
-//!   `DECKCRAFT_WEB_SCHOOL` (the public one); `packaging/web/package.sh` checks that.
+//! - `DECKCRAFT_HUB_BANK`: the folder `tools/hub-import/hub_import.py` wrote (as for the Mac app):
+//!   the Y11 revision hub's practice and exam questions are built in. Their pictures are too many
+//!   for the download, so `packaging/web/deploy-private.sh` puts them beside the site
+//!   (`exam/derived/exam_crops/`), behind the same password, and the app fetches each as it is
+//!   shown. Never set for the public build; `packaging/web/package.sh` refuses it.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -41,9 +40,6 @@ fn main() {
         if let Some(v) = std::fs::read_to_string(&tools).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
             school.insert("mathsTools".into(), v);
         }
-        if env("DECKCRAFT_WEB_HUB").is_none_or(|v| v != "0") {
-            read_hub(&dir.join("hub"), &mut school);
-        }
         let folder = dir.join("Templates");
         println!("cargo:rerun-if-changed={}", folder.display());
         templates = list_templates(&folder);
@@ -58,8 +54,8 @@ fn main() {
             Err(e) => println!("cargo:warning=DECKCRAFT_WEB_CURRICULUM={path} cannot be read ({e}); building without it"),
         }
     }
-    if env("DECKCRAFT_WEB_EXAM").is_some_and(|v| v != "0") {
-        school.insert("examLibrary".into(), true.into());
+    if let Some(dir) = env("DECKCRAFT_HUB_BANK") {
+        read_hub(Path::new(&dir), &mut school);
     }
 
     let text = if school.is_empty() { String::new() } else { serde_json::Value::Object(school).to_string() };
@@ -94,17 +90,22 @@ fn read_ui(path: &Path, school: &mut serde_json::Map<String, serde_json::Value>)
     }
 }
 
-/// The imported revision hub questions in `folder`, when there are some: the bank's and the
-/// manifest's text, as the app's `bank.hubLoad` takes them.
+/// The revision hub's questions in `folder`: the practice bank's, the manifest's and the exam
+/// questions' text, as the app's `bank.hubLoad` takes them.
 fn read_hub(folder: &Path, school: &mut serde_json::Map<String, serde_json::Value>) {
-    let (bank, manifest) = (folder.join("questions.json"), folder.join("manifest.json"));
-    println!("cargo:rerun-if-changed={}", bank.display());
-    println!("cargo:rerun-if-changed={}", manifest.display());
-    let Ok(text) = std::fs::read_to_string(&bank) else { return };
-    println!("cargo:warning=building in the revision hub questions from {}: this build is for a private site only", folder.display());
-    school.insert("hubBank".into(), text.into());
-    if let Ok(m) = std::fs::read_to_string(&manifest) {
-        school.insert("hubManifest".into(), m.into());
+    println!("cargo:rerun-if-changed={}", folder.display());
+    let exam = folder.join("exam").join("items").join("exam").join("hub.json");
+    let mut any = false;
+    for (key, path) in [("hubBank", folder.join("questions.json")), ("hubManifest", folder.join("manifest.json")), ("hubExam", exam)] {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            school.insert(key.into(), text.into());
+            any = true;
+        }
+    }
+    if any {
+        println!("cargo:warning=building in the revision hub questions from {}: this build is for a private site only", folder.display());
+    } else {
+        println!("cargo:warning=DECKCRAFT_HUB_BANK={} has no revision hub questions; building without them", folder.display());
     }
 }
 
