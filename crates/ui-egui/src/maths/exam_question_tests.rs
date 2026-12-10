@@ -1,4 +1,5 @@
-//! The Exam Question dialog: only with Maths on; Insert, Blank, Reroll and the skill picker.
+//! The Exam Question dialog: only with Maths on; the revision hub's questions by strand and skill
+//! (made up in code), Blank, and Reroll.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -7,8 +8,6 @@ use serde_json::json;
 
 use crate::{Services, SlideApp};
 use deckcraft_engine::Session;
-
-const TWO_STEP: &str = "Y7 Autumn B3 Expressions and equations · S7 Solve 2-step equations";
 
 fn harness() -> egui_kittest::Harness<'static, SlideApp> {
     let mut h = crate::test_harness::harness_set_up(
@@ -53,27 +52,24 @@ fn the_insert_tab_has_the_exam_buttons_beside_get_ready_with_maths_on() {
 }
 
 #[test]
-fn the_dialog_inserts_a_bank_question_then_a_blank_one_and_rerolls_in_place() {
+fn without_exam_questions_the_dialog_says_so_and_inserts_a_blank_one_then_rerolls_in_place() {
     let mut h = harness();
     let (before, _) = current(&h);
     h.state_mut().run("app.dialog", json!({"id": "examQuestion"})).unwrap();
     h.run_steps(3);
+    assert!(h.query_by_label_contains("has no exam questions").is_some());
     assert!(h.query_by_label("Reroll this slide").is_none(), "nothing to reroll yet");
+    assert!(h.query_by_label_contains("Any skill").is_none() && h.query_by_label_contains("Y7").is_none(), "no year-tagged skills");
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let (n, texts) = current(&h);
     assert_eq!(n, before + 1);
     assert!(h.state().maths.dialog.is_none(), "the dialog closes");
-    let total = texts.iter().find(|(name, _)| name == "Total marks").map(|t| t.1.clone()).unwrap();
-    assert!(total.starts_with("(Total for Question 1 is ") && total.ends_with("marks)"), "{total}");
+    assert!(texts.iter().any(|(name, t)| name == "Question" && t == "Type the question here."), "a blank question: {texts:?}");
 
-    // Blank, three parts, question 5: reroll replaces the slide just made.
+    // Three parts, question 5: reroll replaces the slide just made.
     h.state_mut().run("app.dialog", json!({"id": "examQuestion"})).unwrap();
-    h.run_steps(3);
-    h.get_by_label("Blank, to type into").click();
-    h.run_steps(2);
-    // The parts row has just appeared: give it a frame before clicking it.
-    h.run_steps(2);
+    h.run_steps(4);
     h.get_by_label("(a) to (c)").click();
     h.run_steps(2);
     h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("number".into(), "5".into());
@@ -87,27 +83,33 @@ fn the_dialog_inserts_a_bank_question_then_a_blank_one_and_rerolls_in_place() {
 }
 
 #[test]
-fn the_skill_picker_comes_back_to_the_exam_dialog_with_the_skill_and_the_choices() {
-    let mut h = harness();
-    h.state_mut().run("app.dialog", json!({"id": "examQuestion"})).unwrap();
+fn with_the_hub_a_skill_gives_its_exam_question_and_a_reroll_replaces_it() {
+    let dir = super::question_source_tests::pictures();
+    let mut h = super::question_source_tests::harness(Some(&dir), "examQuestion");
+    let (before, _) = current(&h);
+    assert!(h.query_by_label_contains("4 exam questions for this choice").is_some());
+    {
+        let d = h.state_mut().maths.dialog.as_mut().unwrap();
+        d.fields.insert("strand".into(), "Algebra".into());
+        d.fields.insert("skill".into(), "Quadratics".into());
+    }
     h.run_steps(3);
-    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("number".into(), "3".into());
-    h.run_steps(2);
-    h.query_all_by_label_contains("Any skill").next().unwrap().click();
-    h.run_steps(3);
-    assert!(h.query_by_label_contains("Choose the skill for the exam question").is_some());
-    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
-    h.run_steps(3);
-    h.query_all_by_label("Choose").next().unwrap().click();
-    h.run_steps(3);
-    let d = h.state().maths.dialog.as_ref().unwrap();
-    assert_eq!(d.id, "examQuestion", "back on the Exam Question dialog");
-    let field = |k: &str| d.fields.get(k).cloned().unwrap_or_default();
-    assert_eq!((field("skill"), field("number")), (TWO_STEP.to_string(), "3".to_string()), "with the skill and what was typed");
-    assert!(h.state().ui.maths.get_ready_skill.iter().all(String::is_empty), "Get Ready's choices are untouched");
+    assert!(h.query_by_label_contains("1 exam question for this choice").is_some());
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
-    let (_, texts) = current(&h);
-    let q: String = texts.iter().filter(|(n, _)| n == "Question" || n.ends_with("text")).map(|t| t.1.clone()).collect::<Vec<_>>().join(" ");
-    assert!(q.contains("Solve") || q.contains('x'), "a 2-step equations question: {q}");
+    let (n, texts) = current(&h);
+    assert_eq!(n, before + 1);
+    assert!(texts.iter().any(|(name, _)| name == "Question") && texts.iter().any(|(name, _)| name == "Answers"), "{texts:?}");
+    let notes = {
+        let st = h.state().session.active().unwrap();
+        st.doc.slides[st.selection.slide].notes_text()
+    };
+    assert!(notes.contains("Skill: Quadratics"), "{notes}");
+
+    h.state_mut().run("app.dialog", json!({"id": "examQuestion"})).unwrap();
+    h.run_steps(4);
+    h.get_by_label("Reroll this slide").click();
+    h.run_steps(3);
+    assert_eq!(current(&h).0, before + 1, "reroll replaces, it does not add");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -2,6 +2,7 @@
 //! and the maths tools' settings file. `main.rs` reaches it through one call each.
 
 mod drive;
+mod hub;
 mod update;
 
 use std::path::{Path, PathBuf};
@@ -34,12 +35,14 @@ fn keepers(dir: Option<PathBuf>) -> MathsServices {
     }
 }
 
+/// The Y11 revision hub's questions, when this build has them baked in (see `hub.rs`).
+pub fn install_hub(app: &mut SlideApp) {
+    hub::install(app);
+}
+
 /// Read the maths tools' settings from the settings folder `dir`.
 pub fn load_prefs(app: &mut SlideApp, dir: &Path) {
     app.maths.tools = deckcraft_ui_egui::settings::load_maths_tools(dir);
-    // Questions imported from the Y11 revision hub live beside the settings; used when present.
-    app.maths.hub_dir = Some(dir.join(deckcraft_engine::hub_bank::DIR).to_string_lossy().into_owned());
-    app.load_hub_questions();
     match deckcraft_ui_egui::settings::load_handwriting(dir) {
         Ok(Some(text)) => app.maths.handwriting.load(&text),
         Ok(None) => {}

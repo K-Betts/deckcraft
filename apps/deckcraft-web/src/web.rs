@@ -1,6 +1,6 @@
 //! The browser shell: platform services, the embedding page, and the eframe web runner.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -103,10 +103,6 @@ pub fn start() {
                     if audience.is_none() {
                         saved.save_now(&app);
                     }
-                    let exam_ready = Rc::new(Cell::new(false));
-                    if crate::school::exam_library() {
-                        load_exam_library(exam_ready.clone(), cc.egui_ctx.clone());
-                    }
                     let live_bank = Rc::new(RefCell::new(None));
                     if crate::school::private() {
                         load_live_bank(live_bank.clone(), cc.egui_ctx.clone());
@@ -146,7 +142,6 @@ pub fn start() {
                         bridge: app_bridge,
                         drops,
                         saved,
-                        exam_ready,
                         live_bank,
                         audience,
                         remote: None,
@@ -208,8 +203,6 @@ struct WebShell {
     drops: IntakeSender,
     /// Saved to local storage as they change.
     saved: settings::Settings,
-    /// The published exam question library has arrived: point the Question Library at it.
-    exam_ready: Rc<Cell<bool>>,
     /// The live school question bank has arrived (`load_live_bank`): apply it.
     live_bank: Rc<RefCell<Option<serde_json::Value>>>,
     /// This window only shows the presentation: the presenter tab that opened it sends the deck.
@@ -226,9 +219,6 @@ impl eframe::App for WebShell {
     /// Delegate one eframe logic pass to the wrapped application, opening the files the parent
     /// page sent first and telling it about unsaved changes after.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.exam_ready.take() {
-            self.app.ui.maths.exam_library_dir = crate::school::EXAM_DIR.to_string();
-        }
         if let Some(live) = self.live_bank.borrow_mut().take() {
             crate::school::apply_live(&mut self.app, &live);
         }
@@ -343,30 +333,6 @@ impl WebShell {
             ctx.request_repaint();
         }
     }
-}
-
-/// The exam question library beside a private site: its questions now, each picture when it is
-/// first shown (they are too many to download at once). Only counts are logged, never contents.
-fn load_exam_library(ready: Rc<Cell<bool>>, ctx: egui::Context) {
-    use deckcraft_engine::web_files;
-    wasm_bindgen_futures::spawn_local(async move {
-        let dir = crate::school::EXAM_DIR;
-        let items = format!("{dir}/items/exam/library.json");
-        let crops = format!("{dir}/derived/exam_crops");
-        let names =
-            fetch_bytes(&format!("{dir}/crops.json")).await.and_then(|b| serde_json::from_slice::<Vec<String>>(&b).map_err(|e| e.to_string()));
-        match (fetch_bytes(&items).await, names) {
-            (Ok(bytes), Ok(names)) => {
-                log::info!("exam question library: {} pictures", names.len());
-                web_files::provide(&items, bytes);
-                web_files::list(&crops, names);
-                web_files::fetch_on_demand(&crops);
-                ready.set(true);
-                ctx.request_repaint();
-            }
-            (Err(e), _) | (_, Err(e)) => log::error!("the exam question library could not be loaded: {e}"),
-        }
-    });
 }
 
 /// The school's live question bank (`bank/api/live.json` on a private site, edited by the staff

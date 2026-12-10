@@ -22,7 +22,8 @@ checked bank: one not yet checked by revision-site is left out (maths must be ri
     python3 tools/hub-import/hub_import.py --dry-run     # counts only, writes nothing
     python3 tools/hub-import/hub_import.py              # write OUT
 
-Standard library only (DeckCraft runs it from inside the app, Insert > Manage Questions).
+A private build bakes OUT into the app (DECKCRAFT_HUB_BANK; packaging/macos/install-local.sh and
+packaging/web/deploy-private.sh run this first when OUT is empty). Standard library only.
 """
 from __future__ import annotations
 

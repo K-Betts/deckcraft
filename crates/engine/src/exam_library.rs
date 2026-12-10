@@ -1,12 +1,14 @@
-//! A teacher's own library of past-paper questions, searched from Insert › Exam Question.
+//! The Y11 revision hub's exam questions: read, searched by strand and skill, from Insert › Exam
+//! Question and Insert › Question Library.
 //!
-//! The questions are never part of DeckCraft: they are other people's exam papers, so they live in a
-//! folder on the teacher's computer (the "library folder") that the teacher chooses, and nothing
-//! here copies them anywhere. The folder holds the question files (`items/exam/*.json`, one file per
-//! paper in the `maths-workspace.items/2` format) and a picture of each question
-//! (`derived/exam_crops/<paper>-Q<n>.png`, the paper's own page cropped to that question).
+//! They are the only exam questions DeckCraft has, and they are an exam board's, so they are never
+//! part of DeckCraft's repository or its public builds: a private build bakes them in
+//! (`crate::hub_bank`). The importer (`tools/hub-import/hub_import.py`) writes them in the
+//! `maths-workspace.items/2` format, one item per question, with a picture of each
+//! (`<paper>-Q<n>.png`, the paper's own page cropped to that question).
 //!
-//! This module only reads and searches; `slide.examLibraryQuestion` puts one on a slide.
+//! Each question carries the hub's strand and skill, and no year group. This module only reads and
+//! searches; `slide.hubExamQuestion` puts one on a slide.
 
 use serde_json::Value;
 
@@ -24,7 +26,7 @@ pub struct Part {
 pub struct Item {
     /// `exam-<paper>-Q<n>`.
     pub id: String,
-    /// The exam board and specification, e.g. `Board 1MA1`.
+    /// The exam board and specification, e.g. `Board 1MA1` (only for the slide's source line).
     pub board: String,
     /// The paper's record, e.g. `EDEX-GCSE-1MA1-2017-JUN-1F`; also the file's name.
     pub record: String,
@@ -35,10 +37,14 @@ pub struct Item {
     pub marks: u32,
     /// `Summer`, `November` or empty.
     pub series: String,
+    /// The year the paper was sat (only for the slide's source line; questions are not sorted or
+    /// filtered by it).
     pub year: Option<u32>,
     /// `1F`, `2H`, …
     pub paper: String,
+    /// The hub's strand, e.g. `Algebra`.
     pub strand: String,
+    /// The hub's skill, e.g. `Simultaneous equations` (the bank's `topic`).
     pub topic: String,
     pub text: String,
     pub parts: Vec<Part>,
@@ -53,11 +59,6 @@ impl Item {
     /// The picture's file name, without the folder.
     pub fn crop_name(&self) -> String {
         format!("{}-Q{}.png", self.record, self.question)
-    }
-
-    /// Where the question's picture is inside the library folder `dir`.
-    pub fn crop_path(&self, dir: &str) -> String {
-        format!("{}/derived/exam_crops/{}", dir.trim_end_matches('/'), self.crop_name())
     }
 
     /// "Summer 2019, Paper 1H, Question 7": where it came from, for the slide's footer and the list.
@@ -139,20 +140,9 @@ pub fn parse_items(json: &str) -> Result<Vec<Item>, String> {
     Ok(out)
 }
 
-/// Every question in the library folder `dir` (its `items/exam/*.json`), in a steady order.
-pub fn load_dir(dir: &str) -> Result<Vec<Item>, String> {
-    let folder = format!("{}/items/exam", dir.trim_end_matches('/'));
-    let mut files: Vec<String> = crate::io::list_files(&folder).into_iter().filter(|f| f.ends_with(".json")).collect();
-    if files.is_empty() {
-        return Err("no question files in that folder (expected items/exam/*.json inside it)".into());
-    }
-    files.sort();
-    let mut all = Vec::new();
-    for f in files {
-        let bytes = crate::io::read_file(&f)?;
-        let text = String::from_utf8(bytes).map_err(|_| format!("{f} is not text"))?;
-        all.extend(parse_items(&text)?);
-    }
+/// The questions in `json` in a steady order (by paper, then question number).
+pub fn parse_sorted(json: &str) -> Result<Vec<Item>, String> {
+    let mut all = parse_items(json)?;
     all.sort_by(|a, b| (&a.record, a.question).cmp(&(&b.record, b.question)));
     Ok(all)
 }
@@ -169,7 +159,8 @@ pub struct Query {
     pub max_marks: Option<u32>,
     /// A strand such as `Algebra`.
     pub strand: Option<String>,
-    pub year: Option<u32>,
+    /// A skill such as `Simultaneous equations` (an item's `topic`).
+    pub skill: Option<String>,
     /// Only the questions from real past papers, not practice papers.
     pub past_papers_only: bool,
     /// Also list the questions held back for checking.
@@ -199,7 +190,7 @@ pub fn search(items: &[Item], q: &Query, limit: usize) -> Vec<usize> {
             || q.min_marks.is_some_and(|m| it.marks < m)
             || q.max_marks.is_some_and(|m| it.marks > m)
             || q.strand.as_deref().is_some_and(|t| !it.strand.eq_ignore_ascii_case(t))
-            || q.year.is_some_and(|y| it.year != Some(y))
+            || q.skill.as_deref().is_some_and(|t| !it.topic.eq_ignore_ascii_case(t))
             || (q.past_papers_only && !it.past_paper)
         {
             continue;
@@ -241,10 +232,11 @@ pub fn strands(items: &[Item]) -> Vec<String> {
     v
 }
 
-/// The years the papers were sat, newest first.
-pub fn years(items: &[Item]) -> Vec<u32> {
-    let mut v: Vec<u32> = items.iter().filter_map(|i| i.year).collect();
-    v.sort_unstable_by(|a, b| b.cmp(a));
+/// The skills present (in `strand`, when given), for the filter, in a steady order.
+pub fn skills(items: &[Item], strand: Option<&str>) -> Vec<String> {
+    let mut v: Vec<String> =
+        items.iter().filter(|i| strand.is_none_or(|s| i.strand.eq_ignore_ascii_case(s))).map(|i| i.topic.clone()).filter(|s| !s.is_empty()).collect();
+    v.sort();
     v.dedup();
     v
 }
@@ -292,9 +284,10 @@ mod tests {
         assert_eq!((v[0].marks, v[0].year), (3, Some(2019)));
         assert_eq!(v[0].parts[0].marks, Some(2));
         assert_eq!(v[0].crop_name(), "TEST-1F-Q1.png");
-        assert_eq!(v[0].crop_path("/lib/"), "/lib/derived/exam_crops/TEST-1F-Q1.png");
         assert_eq!(v[0].source_line(), "Test board T1 GCSE Mathematics, Summer 2019, Paper 1F, Question 1");
         assert!(parse_items("[]").is_err() && parse_items("not json").is_err());
+        let sorted = parse_sorted(&file()).unwrap();
+        assert_eq!(sorted.iter().map(|i| i.question).collect::<Vec<_>>(), vec![1, 2, 3]);
     }
 
     #[test]
@@ -323,7 +316,8 @@ mod tests {
         assert_eq!(by(&|q| q.calculator = Some(true)), vec![0]);
         assert_eq!(by(&|q| q.min_marks = Some(4)), vec![1]);
         assert_eq!(by(&|q| q.max_marks = Some(3)), vec![0]);
-        assert_eq!(by(&|q| q.year = Some(2018)), vec![1]);
+        assert_eq!(by(&|q| q.skill = Some("simultaneous EQUATIONS".into())), vec![0, 1]);
+        assert_eq!(by(&|q| q.skill = Some("Indices and surds".into())), Vec::<usize>::new());
         assert_eq!(by(&|q| q.strand = Some("number".into())), Vec::<usize>::new());
         let all = Query::default();
         assert_eq!(search(&v, &all, 10).len(), 2, "the held-back one is not listed");
@@ -335,34 +329,7 @@ mod tests {
     fn the_filters_list_what_is_there() {
         let v = items();
         assert_eq!(strands(&v), vec!["Algebra", "Number"]);
-        assert_eq!(years(&v), vec![2019, 2018]);
-    }
-
-    #[test]
-    fn a_missing_folder_is_explained() {
-        assert!(load_dir("/definitely/not/here").unwrap_err().contains("items/exam"));
-    }
-
-    /// Against a real library folder, for the teacher to run by hand:
-    /// `DECKCRAFT_TEST_LIBRARY=~/maths-workspace/library cargo test -p deckcraft-engine real_library -- --ignored --nocapture`.
-    /// It prints counts only, never question text.
-    #[test]
-    #[ignore = "needs the teacher's own library folder"]
-    fn real_library_loads_and_searches() {
-        let dir = std::env::var("DECKCRAFT_TEST_LIBRARY").expect("set DECKCRAFT_TEST_LIBRARY to the library folder");
-        let items = load_dir(&dir).unwrap();
-        let q = |text: &str| Query { text: text.into(), ..Default::default() };
-        let hits = search(&items, &q("simultaneous equations"), usize::MAX);
-        let higher = search(&items, &Query { tier: Some("Higher".into()), ..q("simultaneous equations") }, usize::MAX);
-        let with_pictures = items.iter().filter(|i| std::path::Path::new(&i.crop_path(&dir)).exists()).count();
-        println!(
-            "questions {}, simultaneous equations {}, of those Higher {}, with a picture {}",
-            items.len(),
-            hits.len(),
-            higher.len(),
-            with_pictures
-        );
-        println!("strands {:?}, years {:?}", strands(&items), years(&items));
-        assert!(!items.is_empty() && !hits.is_empty() && higher.len() < hits.len());
+        assert_eq!(skills(&v, None), vec!["Indices and surds", "Simultaneous equations"]);
+        assert_eq!(skills(&v, Some("algebra")), vec!["Simultaneous equations"]);
     }
 }

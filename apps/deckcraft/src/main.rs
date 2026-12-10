@@ -474,6 +474,7 @@ fn main() -> eframe::Result {
             }
             let mut app = SlideApp::new(ctx, platform)?;
             app.services.maths = maths::services();
+            maths::install_hub(&mut app);
             if let Location::Dir(dir) = &settings_location {
                 maths::load_prefs(&mut app, dir);
             }

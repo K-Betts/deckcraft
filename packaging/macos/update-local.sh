@@ -34,6 +34,12 @@ esac
 
 # Reuse this checkout's build cache so only changed crates are rebuilt.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+# Bake the revision hub questions in again, as install-local.sh does (DECKCRAFT_HUB_BANK=none: without).
+if [ -f "$WT/packaging/macos/hub-bank.sh" ]; then
+  # shellcheck source=hub-bank.sh
+  . "$WT/packaging/macos/hub-bank.sh"
+  HUB_ROOT="$WT" hub_bank_setup
+fi
 "$WT/packaging/macos/package.sh" --arch "$ARCH"
 
 DEST="${INSTALL_DIR:-/Applications}"

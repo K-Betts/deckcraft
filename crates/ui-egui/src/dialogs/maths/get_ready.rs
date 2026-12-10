@@ -22,11 +22,10 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
             years.push(y);
         }
     }
-    // The Exam Question dialog opens the picker too, and gets its choices back with the skill.
-    let back_to = d.params.get("return").and_then(Value::as_str).filter(|r| matches!(*r, "examQuestion" | "practice")).map(str::to_string);
+    // The Practice Questions dialog opens the picker too, and gets its choices back with the skill.
+    let back_to = d.params.get("return").and_then(Value::as_str).filter(|r| *r == "practice").map(str::to_string);
     let for_exam = back_to.is_some();
     let title = match back_to.as_deref() {
-        Some("examQuestion") => "Choose the skill for the exam question".to_string(),
         Some(_) => "Choose the skill to practise".to_string(),
         None => format!("Choose the skill for question {}", slot + 1),
     };
@@ -127,7 +126,7 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
     }
     if for_exam && (chosen.is_some() || back) {
         let keep = d.params.get("keep").cloned().unwrap_or_default();
-        *d = Dialog::new(back_to.as_deref().unwrap_or("examQuestion"));
+        *d = Dialog::new(back_to.as_deref().unwrap_or("practice"));
         if let Some(map) = keep.as_object() {
             for (k, v) in map {
                 d.fields.insert(k.clone(), v.as_str().unwrap_or_default().to_string());
@@ -154,61 +153,17 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
 /// How many questions one Get Ready slide shows.
 pub(super) const GET_READY_QUESTIONS: usize = 4;
 
-/// The question bank in use: the imported revision hub questions or the built-in ones (see
+/// The question bank in use: the revision hub's practice questions or the built-in ones (see
 /// `maths::question_source`), less any the teacher removed, plus their own.
 pub(super) fn question_bank(app: &SlideApp) -> Result<deckcraft_engine::questions::Bank, String> {
     let starter = app.session.question_bank()?;
     Ok(deckcraft_engine::questions::Bank::merged(starter, &app.ui.maths.removed_questions, &app.ui.maths.my_questions, &app.ui.maths.my_templates))
 }
 
-/// Where the questions come from, with the choice of the revision hub's or the built-in ones and
-/// a re-import (Mac app). True when one was chosen (the dialog then shows the new questions).
-fn source_row(app: &mut SlideApp, ui: &mut Ui) -> bool {
+/// Where the questions come from: the revision hub's, baked into this build, or the built-in ones.
+fn source_row(app: &SlideApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    let busy = app.hub_importing();
-    let mut run = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new(app.question_source_line()).color(t.text_dim));
-        if app.session.hub_bank.is_some() {
-            if app.can_import_hub() && ui.add_enabled(!busy, egui::Button::new("Use built-in questions")).clicked() {
-                run = Some("app.useBuiltInQuestions");
-            }
-        } else if app.can_import_hub()
-            && ui.add_enabled(!busy, egui::Button::new("Use revision hub questions")).on_hover_text("Use the questions imported earlier").clicked()
-        {
-            run = Some("app.useHubQuestions");
-        }
-        if app.can_import_hub()
-            && ui
-                .add_enabled(!busy, egui::Button::new("Re-import from the revision hub"))
-                .on_hover_text("Read the Y11 revision hub's checked questions and exam questions again from their folders on this Mac")
-                .clicked()
-        {
-            run = Some("app.reimportQuestions");
-        }
-    });
-    if busy {
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label("Importing the revision hub questions… You can keep working; this list updates when it is done.");
-        });
-    } else if let Some(note) = &app.maths.hub_import_note {
-        match note {
-            Ok(report) => {
-                let first = report.lines().find(|l| l.starts_with("practice templates")).unwrap_or("Re-import finished.");
-                ui.label(egui::RichText::new(format!("Re-import finished: {first}")).color(t.text_dim));
-            }
-            Err(e) => {
-                ui.colored_label(ui.visuals().error_fg_color, format!("Re-import failed: {e}"));
-            }
-        }
-    }
-    let Some(id) = run else { return false };
-    if let Err(e) = app.run(id, serde_json::json!({})) {
-        app.maths.hub_import_note = Some(Err(e.clone()));
-        app.set_status(e);
-    }
-    true
+    ui.label(egui::RichText::new(app.question_source_line()).color(t.text_dim));
 }
 
 /// Manage Questions: look through the bank, add a question of your own, and remove any question
@@ -235,9 +190,7 @@ pub(super) fn question_bank_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dial
         ))
         .font(theme::bold(13.0)),
     );
-    if source_row(app, ui) {
-        return false;
-    }
+    source_row(app, ui);
     ui.horizontal(|ui| {
         let topic = d.get("filter", "");
         egui::ComboBox::from_id_salt("qb-filter").selected_text(if topic.is_empty() { "All topics" } else { topic.as_str() }).width(150.0).show_ui(

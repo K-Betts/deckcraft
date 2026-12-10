@@ -103,21 +103,6 @@ pub static UI_COMMANDS: &[UiCommand] = &[
         label: "Show Community Links in Menus",
         params: "{on?: bool}: show the upstream Discord, app-page and source links in Home, Info and About",
     },
-    UiCommand {
-        id: "app.useHubQuestions",
-        label: "Use Imported Revision Hub Questions",
-        params: "{}: use the questions imported from the Y11 revision hub (Practice Questions, Get Ready, Exam Question, Question Library)",
-    },
-    UiCommand {
-        id: "app.useBuiltInQuestions",
-        label: "Use Built-in Questions",
-        params: "{}: use the built-in question bank and your own question library folder",
-    },
-    UiCommand {
-        id: "app.reimportQuestions",
-        label: "Re-import Revision Hub Questions",
-        params: "{}: import the Y11 revision hub's checked questions and exam questions again from their folders on this Mac, and use them",
-    },
     UiCommand { id: "show.end", label: "End Show", params: "{}" },
     UiCommand { id: "animation.preview", label: "Preview Animations", params: "{on?: bool, from?: effect index}" },
     UiCommand { id: "app.home", label: "Home", params: "{on?}" },

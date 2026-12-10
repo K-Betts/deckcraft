@@ -2,6 +2,11 @@
 # Build the app for this Mac and install it to /Applications (or $INSTALL_DIR).
 # Ad-hoc signed, so it runs on the Mac that built it; use package.sh with a real identity to share it.
 #
+# The Y11 revision hub's questions are baked in (packaging/macos/hub-bank.sh: from
+# ~/Library/Application Support/DeckCraft/hub, importing them first if needed; DECKCRAFT_HUB_BANK=none
+# leaves them out). Such a copy is for this Mac only, and does not update itself from GitHub:
+# run this script (or update-local.sh) again to update it.
+#
 # Usage: packaging/macos/install-local.sh [--skip-build]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -14,6 +19,9 @@ case "$(uname -m)" in
 esac
 
 if [ "${1:-}" != "--skip-build" ]; then
+  # shellcheck source=hub-bank.sh
+  . "$ROOT/packaging/macos/hub-bank.sh"
+  HUB_ROOT="$ROOT" hub_bank_setup
   "$ROOT/packaging/macos/package.sh" --arch "$ARCH"
 fi
 

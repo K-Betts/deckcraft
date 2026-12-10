@@ -53,18 +53,12 @@ pub struct MathsUi {
     /// The department's curriculum (a curriculum file's JSON, see `deckcraft_engine::curriculum`),
     /// loaded in the Get Ready dialog; empty until one is loaded.
     pub curriculum: String,
-    /// The folder of past-paper questions the Question Library reads (the teacher's own; never
-    /// part of DeckCraft). Empty until one is chosen.
-    pub exam_library_dir: String,
     /// Get Ready: `taught` (plan from the curriculum) or `choose` (each question by hand); empty
     /// until the teacher picks, which means `taught` once a curriculum is loaded.
     pub get_ready_mode: String,
     /// Get Ready's last year group and route, e.g. `Y7` and `Core`.
     pub get_ready_year: String,
     pub get_ready_route: String,
-    /// Where the maths dialogs' questions come from: empty for the imported revision hub questions
-    /// when there are some, or `built-in` (see [`super::question_source`]).
-    pub question_source: String,
 }
 
 impl Default for MathsUi {
@@ -83,11 +77,9 @@ impl Default for MathsUi {
             get_ready_skill: vec![String::new(); 4],
             removed_questions: vec![],
             curriculum: String::new(),
-            exam_library_dir: String::new(),
             get_ready_mode: String::new(),
             get_ready_year: String::new(),
             get_ready_route: String::new(),
-            question_source: String::new(),
         }
     }
 }
@@ -117,10 +109,7 @@ impl MathsUi {
         if self.curriculum.len() > 8 << 20 {
             self.curriculum.clear();
         }
-        if self.exam_library_dir.len() > 1_000 {
-            self.exam_library_dir.clear();
-        }
-        for short in [&mut self.get_ready_mode, &mut self.get_ready_year, &mut self.get_ready_route, &mut self.question_source] {
+        for short in [&mut self.get_ready_mode, &mut self.get_ready_year, &mut self.get_ready_route] {
             if short.len() > 40 {
                 short.clear();
             }
@@ -150,17 +139,10 @@ pub struct MathsApp {
     /// Teacher Mode's settings and whiteboard, kept when the show ends, one per deck (by session
     /// id). Slide ink is not here: it lives on the slides, so it can never reach another deck.
     pub teacher_stash: std::collections::HashMap<u64, teacher_overlay::TeacherOverlay>,
-    /// Insert › Question Library: the questions read from the teacher's folder and the last search.
+    /// Insert › Question Library: the last search among the revision hub's exam questions.
     pub(crate) exam_lib: crate::dialogs::maths::exam_library::LibState,
     /// A text file the browser read for a maths dialog: `(purpose, its text or why not)`.
     pub(crate) picked_text: Option<(&'static str, Result<String, String>)>,
-    /// The folder imported revision hub questions are kept in (set by the Mac app: its settings
-    /// folder/`hub`); `None` where there is none to import into (the web app).
-    pub hub_dir: Option<String>,
-    /// A re-import running on its own thread: its report or why it failed, when it finishes.
-    pub(crate) hub_import: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
-    /// How the last re-import ended, for Manage Questions: its counts, or why it failed.
-    pub hub_import_note: Option<Result<String, String>>,
 }
 
 /// Narrower than this (in points) is a phone held upright: panels give way to the slide.
@@ -195,7 +177,7 @@ pub(crate) fn owns(id: &str) -> bool {
             | "handwriting.export"
             | "handwriting.import"
             | "handwriting.delete"
-    ) || super::question_source::COMMANDS.contains(&id)
+    )
 }
 
 impl SlideApp {
@@ -237,7 +219,6 @@ impl SlideApp {
             "app.communityLinks" => self.ui.maths.show_community_links = self.flag(p, self.ui.maths.show_community_links),
             "show.teacherKeep" => self.ui.maths.keep_annotations_on_advance = self.flag(p, self.ui.maths.keep_annotations_on_advance),
             "handwriting.train" | "handwriting.export" | "handwriting.import" | "handwriting.delete" => return self.run_handwriting(id, p),
-            id if super::question_source::COMMANDS.contains(&id) => return self.run_question_source(id, p),
             _ => return Err(format!("unknown UI command `{id}`")),
         }
         Ok(Value::Null)
@@ -358,10 +339,6 @@ impl SlideApp {
 
     /// Start of `logic`: an update was installed and the teacher chose Restart.
     pub(crate) fn maths_quit_if_asked(&mut self, ctx: &egui::Context) {
-        // A re-import on its own thread: look again soon, so its result shows without waiting for input.
-        if self.hub_importing() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
-        }
         if self.maths.pending_quit {
             self.maths.pending_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -372,7 +349,6 @@ impl SlideApp {
     pub(crate) fn poll_maths(&mut self) {
         self.poll_drive();
         self.poll_updates();
-        self.poll_hub_import();
         self.keep_handwriting();
     }
 

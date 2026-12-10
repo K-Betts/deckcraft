@@ -12,6 +12,10 @@
 #   MACOS_KEYCHAIN        keychain holding the identity (optional)
 # Notarization (env; all three needed, and a real identity):
 #   APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
+# Private questions (env):
+#   DECKCRAFT_HUB_BANK    the revision hub importer's output folder: bakes its questions in (see
+#                         apps/deckcraft/build_hub.rs). That build is private: never publish it. Unset,
+#                         the app is checked to hold none (packaging/web/check-public.sh). Refused in CI.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
@@ -50,6 +54,14 @@ elif [[ -n "${APPLE_ID:-}" ]] && [[ -n "${APPLE_PASSWORD:-}" ]] && [[ -n "${APPL
   NOTARIZE=1
 else
   warn "macOS: APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID incomplete; signed but not notarized"
+fi
+
+if [[ -n "${DECKCRAFT_HUB_BANK:-}" ]]; then
+  if [[ -n "${CI:-}" || -n "${GITHUB_ACTIONS:-}" ]]; then
+    echo "error: DECKCRAFT_HUB_BANK is set in CI; release builds must never carry the revision hub questions" >&2
+    exit 1
+  fi
+  warn "macOS: baking in the revision hub questions from $DECKCRAFT_HUB_BANK: a private build, never publish it"
 fi
 
 echo "==> DeckCraft $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
@@ -136,6 +148,10 @@ sign --options runtime --identifier ai.storyteller.deckcraft-cli "$APP/Contents/
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/DeckCraft"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
+if [[ -z "${DECKCRAFT_HUB_BANK:-}" ]]; then
+  # A build for sharing must hold none of the school's or an exam board's questions.
+  "$ROOT/packaging/web/check-public.sh" "$APP"
+fi
 
 if [[ "$NOTARIZE" = 1 ]]; then
   ditto -c -k --keepParent "$APP" "$WORK/DeckCraft-notarize.zip"

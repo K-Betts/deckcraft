@@ -12,6 +12,10 @@
 # DMG, document or URL types, and no stable package.sh. The bundle is not run here; the version query
 # runs on the signed bundle (nightly-verify.sh).
 set -euo pipefail
+if [[ -n "${DECKCRAFT_HUB_BANK:-}" ]]; then
+  echo "error: DECKCRAFT_HUB_BANK is set; a nightly must never carry the revision hub questions" >&2
+  exit 1
+fi
 ARCH=
 while [[ $# -gt 0 ]]; do
   case "$1" in

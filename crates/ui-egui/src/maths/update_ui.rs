@@ -40,6 +40,11 @@ pub trait UpdateBackend {
     fn poll(&mut self) -> bool;
 }
 
+/// Why a copy with the revision hub's questions built in does not update itself.
+pub const BAKED_NOTE: &str = "This copy of DeckCraft has the Y11 revision hub's questions built in. A published update has none of them, \
+     so it is not installed from here. To update, rebuild this copy on the Mac it was built on: packaging/macos/update-local.sh \
+     (or install-local.sh), which builds the questions in again.";
+
 impl SlideApp {
     pub fn update_state(&self) -> Option<UpdateState> {
         self.services.maths.updates.as_ref().map(|u| u.state())
@@ -57,10 +62,14 @@ impl SlideApp {
     }
 
     pub(crate) fn run_update(&mut self, id: &str) -> Result<Value, String> {
+        let baked = self.hub_baked();
         let Some(u) = self.services.maths.updates.as_mut() else { return Err("Updates are not available in this build".into()) };
         match id {
             "update.check" => u.check(),
             "update.install" => {
+                if baked {
+                    return Err(BAKED_NOTE.into());
+                }
                 if !matches!(u.state(), UpdateState::Available { .. }) {
                     return Err("there is no update to install; check first".into());
                 }
@@ -128,13 +137,22 @@ pub fn dialog(app: &mut SlideApp, ui: &mut Ui) -> bool {
                     ui.label(notes.trim());
                 });
             }
-            ui.label(RichText::new("Your open presentations are not touched. You choose when to restart.").size(12.0).color(t.text_dim));
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Update now").color(t.accent_text)).fill(t.accent).min_size(vec2(110.0, 30.0))).clicked() {
-                    let _ = app.run("update.install", json!({}));
-                }
-                close = ui.button("Later").clicked();
-            });
+            if app.hub_baked() {
+                // A published update has none of the school's questions: installing it would take them away.
+                ui.colored_label(Color32::from_rgb(200, 60, 60), BAKED_NOTE);
+                ui.horizontal(|ui| close = ui.button("Close").clicked());
+            } else {
+                ui.label(RichText::new("Your open presentations are not touched. You choose when to restart.").size(12.0).color(t.text_dim));
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new(RichText::new("Update now").color(t.accent_text)).fill(t.accent).min_size(vec2(110.0, 30.0)))
+                        .clicked()
+                    {
+                        let _ = app.run("update.install", json!({}));
+                    }
+                    close = ui.button("Later").clicked();
+                });
+            }
         }
         UpdateState::Installing => {
             ui.horizontal(|ui| {
