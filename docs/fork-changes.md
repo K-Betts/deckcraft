@@ -93,6 +93,8 @@ upstream bug; when merging, check whether upstream fixed it too and keep only on
 - `engine/src/spell.rs`: equations are not spell-checked (with a test). Inline.
 - `engine/src/cmd/text.rs` (the spec's description) and `cmd/text/caret.rs` (`set`, `math_runs`): `text.set {maths}` turns `$…$` into equations. Inline; `apps/deckcraft-cli/tests/it/cli.rs` follows its description.
 - `ui-egui/src/canvas/input.rs` (`pointer`): double-clicking an equation opens the Equation dialog. Inline.
+- `ui-egui/src/canvas/tool.rs` (`release`): an equation double-clicked inside a line of text keeps the text selection when the Equation dialog opens, so Update changes just that equation. Inline.
+- `model/src/edit.rs` (`word_at`, `math_at`): a double-click on an equation in a line selects the whole equation. Inline.
 - `ui-egui/src/dialogs/equation.rs`: upstream's own Equation dialog is kept but unreachable (`maths::body` answers `equation` first), so a merge can take upstream's version untouched.
 
 ### Fonts
