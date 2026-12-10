@@ -23,6 +23,7 @@ pub(crate) mod fonts;
 mod galleries;
 mod home;
 mod insert;
+mod mac_look;
 mod masters;
 mod maths;
 mod picture_format;
@@ -201,9 +202,15 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     let qat_items = app.ui.qat.clone();
     let mut pick = None;
     let mut menu = |ui: &mut Ui, request: &RibbonMenuRequest, cx: &mut BodyCx<'_>| qat_menu(ui, request, cx, &qat_items, &mut pick);
+    let pill = mac_look::reserve(ui);
+    // The Mac-style ribbon: untitled groups on one raised card, the shown tab as a pill (`mac_look`). Menu arrows stay
+    // the small filled triangles (`arrow`): the framework draws a folded group's menu mark only with them, and they
+    // take less room than the stroked chevron, so more groups keep their labels at laptop widths.
     let output = Ribbon::new("Ribbon", &tabs, Bind::given(current))
         .id(ribbon_id())
-        .look(RibbonLook::new(30, 17).tabs(3).row(22).arrow(10).one_line(8).body(RibbonBody::Card).untitled().fit(RibbonFit::Reduce))
+        .look(
+            RibbonLook::new(30, 17).tabs(mac_look::UNDERLINE).row(22).arrow(10).one_line(8).body(RibbonBody::Card).untitled().fit(RibbonFit::Reduce),
+        )
         .minimised(Bind::bound(&mut collapsed))
         .context_menu(&mut menu)
         .show(ui, |row, key| match key {
@@ -229,6 +236,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             TabKey::Tab("Notes Master") => notes_master(app, row),
             TabKey::File | TabKey::Tab(_) => {}
         });
+    mac_look::finish(ui, pill, &output, &current);
     if collapsed != app.ui.ribbon_collapsed {
         app.ui.ribbon_collapsed = collapsed;
     }
