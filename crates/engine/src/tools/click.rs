@@ -28,6 +28,11 @@ impl Session {
         if self.place_caret(p, tol, false)?.is_some() {
             return self.execute("text.selectWord", &json!({}));
         }
+        // In crop mode a double-click on the picture ends it.
+        if self.cropping_id().is_some() && matches!(self.hit_test(p, tol), Some(Hit::CropEdge { .. } | Hit::CropScale { .. } | Hit::CropPan { .. })) {
+            self.end_crop();
+            return Ok(json!({"cropping": null}));
+        }
         match self.hit_test(p, tol) {
             Some(Hit::Shape { id, .. }) => {
                 let st = self.doc()?;
@@ -53,6 +58,8 @@ impl Session {
                             _ => Ok(Value::Null),
                         }
                     }
+                    // A picture: crop mode, as in PowerPoint.
+                    ShapeKind::Picture { .. } if !sh.locked => self.begin_crop(),
                     _ => {
                         self.ui_requests.push(crate::UiRequest::Pane { id: "format".into() });
                         Ok(Value::Null)
@@ -95,6 +102,9 @@ impl Session {
                 | Hit::Frame { id }
                 | Hit::TableColumn { id, .. }
                 | Hit::TableRow { id, .. }
+                | Hit::CropEdge { id, .. }
+                | Hit::CropScale { id, .. }
+                | Hit::CropPan { id }
                 | Hit::Warp { id, .. },
             ) => Some(*id),
             None => None,

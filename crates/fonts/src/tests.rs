@@ -482,3 +482,33 @@ fn the_embedded_stix_maths_font_has_the_maths_italic_letters() {
     assert!(db.add_font(include_bytes!("../fonts/STIXTwoMath-Regular.otf").to_vec()) > 0);
     assert_ne!(db.face("STIX Two Math", "Regular").glyph_for('\u{1D465}'), 0);
 }
+
+/// Soak seed 42 (PR 24): pasting text with a maths-italic 𝑦 that no loaded face covers read
+/// every installed font file whole (1,883 on a Mac) to look at its character map, and memory
+/// grew by about 700 MiB. The search must read only the character maps of files that cannot
+/// cover the character, and load whole only a file that does.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_fallback_search_reads_only_the_files_that_cover_the_character() {
+    use std::sync::atomic::Ordering;
+    let dir = std::env::temp_dir().join(format!("deckcraft-fonts-covering-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Decoys that lack 𝑦, sorted before the face that has it.
+    for i in 0..6 {
+        std::fs::write(dir.join(format!("a-decoy-{i}.ttf")), epaint_default_fonts::HACK_REGULAR).unwrap();
+    }
+    std::fs::write(dir.join("z-maths.otf"), include_bytes!("../fonts/STIXTwoMath-Regular.otf")).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    let face = db.fallback_for('𝑦', u32::MAX);
+    let loads = db.covering_loads.load(Ordering::Relaxed);
+    // A character nothing covers reads no whole file at all.
+    db.covering_loads.store(0, Ordering::Relaxed);
+    let none = db.fallback_for('\u{10FFFD}', u32::MAX);
+    let miss_loads = db.covering_loads.load(Ordering::Relaxed);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(face.is_some_and(|f| f.covers('𝑦')), "the maths font is found");
+    assert_eq!(loads, 1, "only the covering file is read whole");
+    assert!(none.is_none());
+    assert_eq!(miss_loads, 0, "a miss reads no whole file");
+}

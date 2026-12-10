@@ -18,6 +18,10 @@ impl Session {
     }
 
     fn hit_test_with_transform(&self, p: Point, tol: f64, transform: bool) -> Option<Hit> {
+        // In crop mode, the crop handles and the picture come first.
+        if let Some(hit) = self.crop_hit(p, tol) {
+            return Some(hit);
+        }
         let st = self.active()?;
         // In Edit Points, the edited shape's vertices come first.
         if let Some(id) = self.tool.editing_points(st)
@@ -112,6 +116,7 @@ impl Session {
         if !(p.x.is_finite() && p.y.is_finite()) {
             return Ok(Value::Null);
         }
+        self.settle_crop();
         // A press (not a hover) settles an input method's composition, as clicking does in PowerPoint.
         if !matches!(ev.kind, PointerKind::Move) {
             self.settle_composition();
@@ -223,6 +228,9 @@ impl Session {
     /// Abandons the pointer drag in progress, as a cancelled press does: ends the drag without committing it, clears
     /// its previews, puts back the document and selection saved at the press, and adds no undo step.
     pub fn cancel_drag(&mut self) {
+        if self.cancel_crop_drag() {
+            return;
+        }
         if self.tool.drag.take().is_none() {
             return;
         }
@@ -298,6 +306,13 @@ impl Session {
             }
             ToolKind::Select => {}
         }
+        // Crop mode: a press on the picture crops; anywhere else ends crop mode and goes on.
+        if self.tool.crop.is_some() {
+            let hit = self.pointer_hit(p, tol, transform_hit.clone());
+            if let Some(r) = self.crop_down(hit.as_ref(), p)? {
+                return Ok(r);
+            }
+        }
         // Clicking inside the text being edited moves the caret / starts a text selection.
         let before = self.text_selection();
         let canonical_transform = matches!(transform_hit, Some(Some(Hit::Resize { .. } | Hit::Rotate { .. })));
@@ -338,6 +353,8 @@ impl Session {
         }
         let st = self.doc()?;
         match hit {
+            // Crop mode ended above; its handles are gone.
+            Some(Hit::CropEdge { .. } | Hit::CropScale { .. } | Hit::CropPan { .. }) => {}
             Some(Hit::TableColumn { id, col }) => self.begin_table_border(id, true, col, p)?,
             Some(Hit::TableRow { id, row }) => self.begin_table_border(id, false, row, p)?,
             Some(Hit::Resize { id, handle }) => {

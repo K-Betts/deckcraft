@@ -109,7 +109,7 @@ impl<'a> EngineTool<'a> {
     fn transform_hit(&self, pointer: &ToolPointer, cx: &ToolContext<'_>) -> Option<Hit> {
         let space = cx.space()?;
         let st = self.app.session.active()?;
-        if self.app.session.tool.editing_points(st).is_some() {
+        if self.app.session.tool.editing_points(st).is_some() || self.app.session.tool.cropping(st).is_some() {
             return None;
         }
         let style = StyleCx::of_env(self.ctx, self.env);
@@ -159,7 +159,10 @@ impl<'a> EngineTool<'a> {
         let slots = !self.app.session.mac_keys;
         if st.selection.text.is_some() || self.blocked() || self.app.anim_preview_active() {
             &[]
-        } else if self.app.session.tool.drawing_freeform() || self.app.session.tool.editing_points(st).is_some() {
+        } else if self.app.session.tool.drawing_freeform()
+            || self.app.session.tool.editing_points(st).is_some()
+            || self.app.session.tool.cropping(st).is_some()
+        {
             if slots { &FINISH_KEYS_QAT[..] } else { FINISH_KEYS }
         } else if st.selection.shapes.is_empty() {
             if slots { &SLIDE_KEYS_QAT[..] } else { SLIDE_KEYS }
@@ -361,7 +364,9 @@ impl CanvasTool for EngineTool<'_> {
             match (&session.tool.kind, &session.tool.hover) {
                 (ToolKind::Shape { .. } | ToolKind::Ink { .. }, _) => CursorIcon::Crosshair,
                 (ToolKind::TextBox, _) => CursorIcon::Text,
-                (_, Some(Hit::Resize { id, handle })) => resize_cursor(session, *id, *handle),
+                (_, Some(Hit::Resize { id, handle } | Hit::CropEdge { id, handle })) => resize_cursor(session, *id, *handle),
+                (_, Some(Hit::CropScale { id, corner })) => resize_cursor(session, *id, corner.saturating_mul(2)),
+                (_, Some(Hit::CropPan { .. })) => CursorIcon::Move,
                 (_, Some(Hit::Rotate { .. })) => CursorIcon::Alias,
                 (_, Some(Hit::TableColumn { .. })) => CursorIcon::ResizeColumn,
                 (_, Some(Hit::TableRow { .. })) => CursorIcon::ResizeRow,

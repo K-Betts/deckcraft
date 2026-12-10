@@ -735,6 +735,14 @@ impl Session {
                 st.notes_before = None;
             }
         }
+        // Crop mode ends (its edits becoming one undo step) before any edit other than a crop, and
+        // before Undo or Redo, so those take the whole crop back.
+        if self.depth == 0 && self.tool.crop.is_some() {
+            self.settle_crop();
+            if !cmd::is_crop_command(id) && (spec.undoable || matches!(id, "edit.undo" | "edit.redo")) {
+                self.end_crop();
+            }
+        }
         // Any other edit (or a click, a key, undo) settles an input method's composition first.
         if self.depth == 0 && (spec.journal || spec.undoable) && !matches!(id, "text.compose" | "text.commit") {
             self.settle_composition();
@@ -780,10 +788,13 @@ impl Session {
             clamp_selection(st);
         }
         let autocorrected = if outer { self.active_mut().and_then(|st| st.autocorrected.take()) } else { None };
+        // A crop made in crop mode joins the crop session's undo step.
+        let in_crop = self.tool.crop.is_some() && cmd::is_crop_command(id);
         if let (Some((uid, old, sel)), Some(st)) = (before, self.active_mut())
             && st.uid == uid
             && !Arc::ptr_eq(&old, &st.doc)
             && st.interaction.is_none()
+            && !in_crop
             && spec.undoable
             && outer
         {
@@ -1043,6 +1054,8 @@ mod soak_tests;
 mod tests;
 #[cfg(test)]
 mod tests_auto_equation;
+#[cfg(test)]
+mod tests_crop;
 #[cfg(test)]
 mod tests_equation;
 #[cfg(test)]

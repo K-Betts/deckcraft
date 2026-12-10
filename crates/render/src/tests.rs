@@ -3529,3 +3529,23 @@ fn metafile_scaled_viewport_places_each_sub_picture_in_its_half() {
     assert!(blue(img.get_pixel(150, 50)), "blue circle in the right half: {:?}", img.get_pixel(150, 50));
     assert!(img.get_pixel(100, 50)[3] < 128, "the circles don't meet in the middle: {:?}", img.get_pixel(100, 50));
 }
+
+/// Crop mode: the picture shows, faded, the part its crop cuts away; outside crop mode it doesn't.
+#[test]
+fn crop_ghost_shows_the_cut_away_part_faded() {
+    let mut p = Presentation::default();
+    let png = Image { width: 4, height: 2, pixels: [200u8, 0, 0, 255].repeat(8) }.to_png();
+    let media = p.add_media("red.png", "image/png", png).expect("media");
+    let fill = deckcraft_model::style::PictureFill { media, crop: [0.25, 0.0, 0.0, 0.0], ..Default::default() };
+    let sh = Shape { id: ShapeId(600), xfrm: Some(Xfrm::new(100.0, 100.0, 200.0, 100.0)), kind: ShapeKind::Picture { fill }, ..Default::default() };
+    std::sync::Arc::make_mut(&mut p.slides[0]).shapes = vec![sh];
+    let plain = render_slide(&p, 0, &RenderOpts::default());
+    let ghost = render_slide(&p, 0, &RenderOpts { crop_ghost: Some(ShapeId(600)), ..Default::default() });
+    // The whole picture starts at 100 - 0.25 × 266.7 ≈ 33: (60, 150) is in the cut-away part.
+    assert_eq!(plain.pixel(60, 150)[1], 255, "outside crop mode nothing shows there");
+    let g = ghost.pixel(60, 150);
+    assert!(g[0] > 200 && g[1] > 100 && g[1] < 200, "faded red in crop mode: {g:?}");
+    // Inside the frame both draw the picture at full strength.
+    assert_eq!(plain.pixel(200, 150), ghost.pixel(200, 150));
+    assert!(ghost.pixel(200, 150)[1] < 30);
+}

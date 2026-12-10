@@ -384,6 +384,9 @@ pub struct FontDb {
     /// Serializes broad coverage searches so parallel misses do not repeat file loads.
     #[cfg(not(target_arch = "wasm32"))]
     loading: Mutex<()>,
+    /// Whole installed font files read while searching for a covering face (tests check it stays small).
+    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub(crate) covering_loads: std::sync::atomic::AtomicUsize,
 }
 
 enum CatalogScope {
@@ -420,18 +423,32 @@ impl CoverageIndex {
             self.generation = generation;
             self.files.clear();
         }
-        let cp = u32::from(c);
-        faces.iter().filter(|face| face.family.eq_ignore_ascii_case(family)).any(|face| {
-            let Some(path) = &face.path else { return true };
-            let ranges = match self.files.get(path) {
-                Some(ranges) => ranges,
-                None => self.files.entry(path.clone()).or_insert_with(|| coverage_ranges(path)),
-            };
-            ranges.as_ref().is_none_or(|ranges| {
-                let i = ranges.0.partition_point(|r| r.1 < cp);
-                ranges.0.get(i).is_some_and(|r| r.0 <= cp)
-            })
+        faces.iter().filter(|face| face.family.eq_ignore_ascii_case(family)).any(|face| match &face.path {
+            Some(path) => self.file_may_cover(path, c),
+            None => true,
         })
+    }
+
+    /// Whether the font file at `path` may have a glyph for `c`, from its character map alone.
+    fn file_may_cover(&mut self, path: &std::path::Path, c: char) -> bool {
+        let cp = u32::from(c);
+        let ranges = match self.files.get(path) {
+            Some(ranges) => ranges,
+            None => self.files.entry(path.to_path_buf()).or_insert_with(|| coverage_ranges(path)),
+        };
+        ranges.as_ref().is_none_or(|ranges| {
+            let i = ranges.0.partition_point(|r| r.1 < cp);
+            ranges.0.get(i).is_some_and(|r| r.0 <= cp)
+        })
+    }
+
+    /// [`Self::file_may_cover`] for catalogue `generation`, clearing what an older one read.
+    fn file_may_cover_in(&mut self, generation: u64, path: &std::path::Path, c: char) -> bool {
+        if self.generation != generation {
+            self.generation = generation;
+            self.files.clear();
+        }
+        self.file_may_cover(path, c)
     }
 }
 
@@ -895,6 +912,8 @@ impl FontDb {
             coverage: Mutex::new(CoverageIndex::default()),
             #[cfg(not(target_arch = "wasm32"))]
             loading: Mutex::new(()),
+            #[cfg(all(test, not(target_arch = "wasm32")))]
+            covering_loads: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
@@ -1473,9 +1492,22 @@ impl FontDb {
         // Keep one file alive between adjacent faces so the catalogue's weak byte cache shares
         // a collection or variable font's data instead of reading it once per named instance.
         let mut previous_bytes = None;
+        let generation = self.catalog.generation();
         for info in candidates {
             if info.file_bytes.is_some_and(|size| size > max_bytes) {
                 continue;
+            }
+            // Read only the character map of an installed file first: reading every file whole
+            // to find a rare character (a maths-italic 𝑦) held hundreds of megabytes (soak seed
+            // 42, PR 24).
+            if let Some(path) = &info.path
+                && !self.coverage.lock().unwrap_or_else(std::sync::PoisonError::into_inner).file_may_cover_in(generation, path, c)
+            {
+                continue;
+            }
+            #[cfg(test)]
+            if info.path.is_some() {
+                self.covering_loads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             let Ok(data) = self.catalog.load(info) else { continue };
             let _ = previous_bytes.replace(data.bytes.clone());
