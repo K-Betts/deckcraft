@@ -409,7 +409,7 @@ impl SlideApp {
         if WindowHost::of(ctx).injected_idle() {
             self.drain_intake(ctx);
             self.poll_opening();
-            self.poll_maths();
+            self.poll_maths(ctx);
             self.take_pick_answers();
             #[cfg(not(target_arch = "wasm32"))]
             updates_ui::tick(self, ctx);

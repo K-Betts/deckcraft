@@ -8633,3 +8633,26 @@ fn smartart_colors_layout_and_style_answer_the_regenerated_ids() {
         assert_eq!(a["ids"], json!(kids), "{cmd}: {a}");
     }
 }
+
+// Ask AI runs several commands for one request; one Undo must take them all back.
+#[test]
+fn merge_undo_since_makes_one_step_of_several_commands() {
+    let mut s = session();
+    let before = s.doc().unwrap().doc.clone();
+    let steps = s.doc().unwrap().history.undo.len();
+    s.execute("slide.new", &json!({})).unwrap();
+    s.execute("slide.new", &json!({})).unwrap();
+    s.execute("slide.new", &json!({})).unwrap();
+    let slides = s.doc().unwrap().doc.slides.len();
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps + 3);
+    let merged = s.doc_mut().unwrap().merge_undo_since(&before, "Ask AI: three slides");
+    assert_eq!(merged, 2);
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
+    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label, "Ask AI: three slides");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.doc().unwrap().doc.slides.len(), slides - 3, "one Undo takes back all three");
+    assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().doc, &before));
+    // Nothing done since `before`: nothing to merge, nothing touched.
+    let now = s.doc().unwrap().doc.clone();
+    assert_eq!(s.doc_mut().unwrap().merge_undo_since(&now, "x"), 0);
+}

@@ -265,6 +265,27 @@ fn next_uid() -> u64 {
 }
 
 impl DocState {
+    /// Merge every undo step taken since the document was `before` into one step named `label`,
+    /// so one Undo takes back a whole multi-command action (Ask AI's tool calls). The step that
+    /// restores `before` is kept and renamed; the later ones go. Returns how many steps were
+    /// merged away; 0 when `before` is no longer in the undo list (nothing changed, or the list
+    /// dropped it), in which case nothing is touched.
+    pub fn merge_undo_since(&mut self, before: &Arc<Presentation>, label: &str) -> usize {
+        if Arc::ptr_eq(before, &self.doc) {
+            return 0;
+        }
+        let h = &mut self.history;
+        let Some(at) = h.undo.iter().rposition(|e| Arc::ptr_eq(&e.doc, before)) else { return 0 };
+        let merged = h.undo.len() - at - 1;
+        for gone in h.undo.drain(at + 1..) {
+            h.costs.remove(&(Arc::as_ptr(&gone.doc) as usize));
+        }
+        // The kept step now leads straight to the current document.
+        h.costs.insert(Arc::as_ptr(before) as usize, undo_cost(before, &self.doc));
+        h.undo[at].label = label.to_string();
+        merged
+    }
+
     pub fn new(doc: Presentation, path: Option<String>, title: String) -> Self {
         let doc = Arc::new(doc);
         DocState {

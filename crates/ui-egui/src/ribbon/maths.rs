@@ -13,11 +13,12 @@ use crate::SlideApp;
 use crate::icons::Icon;
 use crate::maths::packs;
 
-/// Insert: Get Ready Starter, Practice Questions, Exam Question and Question Library (Maths pack).
+/// Insert: Get Ready Starter, Practice Questions, Exam Question, Question Library and Ask AI (Maths pack).
 pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
     if !app.pack_on(packs::MATHS) {
         return;
     }
+    let ask_ai = app.ask_ai_available();
     row.group(RibbonGroup::new("maths", "Maths", Icon::NewSlide.id().into()), |ui| {
         for (icon, label, id) in [
             (Icon::NewSlide, "Get Ready Starter", "getReady"),
@@ -30,6 +31,10 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_>) {
                 .icon(icon.id())
                 .arrangement(Arrangement::Stacked)
                 .show(ui);
+        }
+        // Desktop only: the web version has no Ask AI.
+        if ask_ai {
+            Button::command("ai.pane").label("Ask AI").icon(Icon::Comment.id()).arrangement(Arrangement::Stacked).show(ui);
         }
     });
 }

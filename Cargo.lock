@@ -2414,6 +2414,7 @@ dependencies = [
  "craft",
  "craft-nightly",
  "craft-update",
+ "deckcraft-ai",
  "deckcraft-drive",
  "deckcraft-engine",
  "deckcraft-media",
@@ -2429,6 +2430,16 @@ dependencies = [
  "winit",
  "winresource",
  "winsafe",
+]
+
+[[package]]
+name = "deckcraft-ai"
+version = "0.20.0"
+dependencies = [
+ "deckcraft-mcp",
+ "keyring",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

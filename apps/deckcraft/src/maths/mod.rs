@@ -1,6 +1,7 @@
-//! The maths edition's part of the desktop host: Google Drive, in-app updates
+//! The maths edition's part of the desktop host: Google Drive, in-app updates, Ask AI
 //! and the maths tools' settings file. `main.rs` reaches it through one call each.
 
+mod ask_ai;
 mod drive;
 mod hub;
 mod update;
@@ -17,6 +18,8 @@ pub fn services() -> MathsServices {
         // Preferences ▸ Use Google Drive and the Sign in button.
         updates: crate::app_dirs::config_dir()
             .map(|d| Box::new(update::backend(d.join("updates"))) as Box<dyn deckcraft_ui_egui::maths::update_ui::UpdateBackend>),
+        // Off until the teacher switches it on in the Ask AI pane; nothing is read or sent before.
+        ask_ai: Some(Box::new(ask_ai::backend()) as Box<dyn deckcraft_ui_egui::maths::ask_ai::AskAiBackend>),
         drive: crate::app_dirs::config_dir()
             .map(|d| Box::new(drive::backend(d.join("drive-cache"))) as Box<dyn deckcraft_ui_egui::maths::drive_ui::DriveBackend>),
         ..keepers(crate::app_dirs::config_dir().filter(|_| std::env::var_os("DECKCRAFT_NO_PREFS").is_none()))

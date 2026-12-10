@@ -58,6 +58,38 @@ A teacher's "a Year 7 starter on subtracting negatives: 12 questions and an answ
 `maths_skills {search: "negative", year: "Y7"}` → `make_practice_slide {skill, count: 12,
 answers_slide: true}` → `render_slide`.
 
+## Ask AI pane (maths edition)
+
+The same maths tools also run inside DeckCraft, in the **Ask AI** task pane (Insert › Maths › Ask
+AI, or ⌘⇧A). The teacher types a request and a model acts on the open deck. `deckcraft-ai`
+(`crates/ai`) holds the providers and the worker; `ui-egui/src/maths/ask_ai.rs` holds the chat, the
+`ai.*` commands and the guards; `apps/deckcraft/src/maths/ask_ai.rs` connects them.
+
+- **One tool registry.** The model's tools are a subset of this server's (`deckcraft_ai::tools::TOOL_NAMES`,
+  taken from `tool_definitions()` and run through `call_tool`): the maths tools plus
+  `inspect_document`, `inspect_slide`, `add_slide`, `go_to_slide`, `add_text_box` and `set_text`.
+  No files, no raw input, no `run_command`. Each control call a tool makes is checked against the
+  commands those tools need, then run on the window's thread with no folders allowed.
+- **One Undo per AI action.** The changes a tool call makes are merged into one undo step named
+  `Ask AI: <what it did>` (`DocState::merge_undo_since`). The chat shows the same line.
+- **Providers.** LM Studio (`http://localhost:1234/v1`, the default) and Ollama
+  (`http://localhost:11434/v1`) through OpenAI-compatible chat completions with `tools`; their
+  address must be on this computer. Gemini (`generateContent`, `functionDeclarations` with
+  `parametersJsonSchema`, the key in `x-goog-api-key`, the model's content sent back unchanged for
+  thought signatures; default `gemini-3.5-flash-lite`). Claude (Messages API with `tools`, default
+  `claude-sonnet-5-5`; pay as you go, which the pane says). Cloud addresses are fixed.
+- **Off until switched on** (`ai.enable`, saved in `ui.json` as `askAi.enabled`). Keys are in the
+  Keychain (service *DeckCraft Ask AI*), never in settings or logs.
+- **Cloud confirmation.** The first message per presentation and cloud provider waits for the
+  teacher (`ai.send` → `{status: "confirm"}`, then `ai.confirm`). If the deck looks like pupil data
+  (`deckcraft_ai::privacy`: record words such as UPN or attendance, a table of names with marks, a
+  list of names) the card warns in red and offers LM Studio instead.
+- **Failures.** Local server not running (says how to start LM Studio's server or Ollama), no model
+  loaded, bad key, rate limit or used-up free tier, unknown model, and a model without tool support
+  (the request is retried without tools and the chat says it can only answer in words).
+- AI apps connected over MCP can open the pane (`ai.pane`) but can't run any other `ai.*` command.
+- The web version has no Ask AI (no button; the pane says so).
+
 ## Agents in the open window
 
 One switch serves every Craft app: *ArtCraft Launcher › Settings › AI agents*. With the suite's
