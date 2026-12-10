@@ -45,6 +45,7 @@ deckcraft-ui-egui = { path = "crates/ui-egui" }
 deckcraft-media = { path = "crates/media" }
 deckcraft-drive = { path = "crates/drive" }
 deckcraft-update = { path = "crates/update" }
+deckcraft-ai = { path = "crates/ai" }
 
 # foundation
 kurbo = { version = "0.13", features = ["serde"] }

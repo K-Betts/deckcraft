@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{drive_ui, handwriting, handwriting_ui, maths_tools, packs, teacher_overlay, update_ui};
+use super::{ask_ai, drive_ui, handwriting, handwriting_ui, maths_tools, packs, teacher_overlay, update_ui};
 use crate::{SlideApp, theme};
 
 /// Host services only the maths edition uses (`Services::maths`).
@@ -16,6 +16,8 @@ pub struct MathsServices {
     pub updates: Option<Box<dyn update_ui::UpdateBackend>>,
     /// Stores the handwriting profile on this computer. See [`handwriting`].
     pub keep_handwriting: Option<handwriting::KeepFn>,
+    /// Ask AI's providers, tools and keychain (desktop only). See [`ask_ai`].
+    pub ask_ai: Option<Box<dyn ask_ai::AskAiBackend>>,
     /// Save the maths tools' settings; called once, as the app leaves.
     pub keep_tools: Option<Box<dyn FnMut(&maths_tools::MathsToolsSettings)>>,
 }
@@ -59,6 +61,8 @@ pub struct MathsUi {
     /// Get Ready's last year group and route, e.g. `Y7` and `Core`.
     pub get_ready_year: String,
     pub get_ready_route: String,
+    /// Ask AI's provider, models and local addresses (off by default; keys are in the keychain).
+    pub ask_ai: ask_ai::AskAiSettings,
 }
 
 impl Default for MathsUi {
@@ -80,6 +84,7 @@ impl Default for MathsUi {
             get_ready_mode: String::new(),
             get_ready_year: String::new(),
             get_ready_route: String::new(),
+            ask_ai: Default::default(),
         }
     }
 }
@@ -109,6 +114,7 @@ impl MathsUi {
         if self.curriculum.len() > 8 << 20 {
             self.curriculum.clear();
         }
+        self.ask_ai.sanitize();
         for short in [&mut self.get_ready_mode, &mut self.get_ready_year, &mut self.get_ready_route] {
             if short.len() > 40 {
                 short.clear();
@@ -133,6 +139,8 @@ pub struct MathsApp {
     /// The handwriting training screen, while it is open.
     pub training: Option<handwriting_ui::Training>,
     pub drive: drive_ui::DriveUi,
+    /// The Ask AI pane's chat and requests.
+    pub ask_ai: ask_ai::AskAiState,
     pub(crate) update_started: bool,
     /// An update was installed and the teacher chose Restart: close the window on the next frame.
     pub(crate) pending_quit: bool,
@@ -156,30 +164,31 @@ pub fn is_compact(width: f32) -> bool {
 
 /// The maths edition's UI commands (listed in `UI_COMMANDS`), run by `SlideApp::run_ui`.
 pub(crate) fn owns(id: &str) -> bool {
-    matches!(
-        id,
-        "view.appearance"
-            | "show.teacher"
-            | "app.pack"
-            | "app.updates"
-            | "update.check"
-            | "update.install"
-            | "update.restart"
-            | "app.drive"
-            | "drive.signIn"
-            | "drive.cancel"
-            | "drive.signOut"
-            | "drive.refresh"
-            | "drive.open"
-            | "drive.save"
-            | "app.dismissSubjectsHint"
-            | "app.communityLinks"
-            | "show.teacherKeep"
-            | "handwriting.train"
-            | "handwriting.export"
-            | "handwriting.import"
-            | "handwriting.delete"
-    )
+    id.starts_with("ai.")
+        || matches!(
+            id,
+            "view.appearance"
+                | "show.teacher"
+                | "app.pack"
+                | "app.updates"
+                | "update.check"
+                | "update.install"
+                | "update.restart"
+                | "app.drive"
+                | "drive.signIn"
+                | "drive.cancel"
+                | "drive.signOut"
+                | "drive.refresh"
+                | "drive.open"
+                | "drive.save"
+                | "app.dismissSubjectsHint"
+                | "app.communityLinks"
+                | "show.teacherKeep"
+                | "handwriting.train"
+                | "handwriting.export"
+                | "handwriting.import"
+                | "handwriting.delete"
+        )
 }
 
 impl SlideApp {
@@ -217,6 +226,7 @@ impl SlideApp {
                 }
             }
             "drive.signIn" | "drive.cancel" | "drive.signOut" | "drive.refresh" | "drive.open" | "drive.save" => return self.run_drive(id, p),
+            id if id.starts_with("ai.") => return self.run_ask_ai(id, p),
             "app.dismissSubjectsHint" => self.ui.maths.subjects_hint_dismissed = true,
             "app.communityLinks" => self.ui.maths.show_community_links = self.flag(p, self.ui.maths.show_community_links),
             "show.teacherKeep" => self.ui.maths.keep_annotations_on_advance = self.flag(p, self.ui.maths.keep_annotations_on_advance),
@@ -348,8 +358,9 @@ impl SlideApp {
     }
 
     /// Every `logic` pass: collect what Google Drive and the updater finished.
-    pub(crate) fn poll_maths(&mut self) {
+    pub(crate) fn poll_maths(&mut self, ctx: &egui::Context) {
         self.poll_drive();
+        self.poll_ask_ai(ctx);
         self.poll_updates();
         self.keep_handwriting();
         self.open_question_pane();

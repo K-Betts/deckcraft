@@ -33,6 +33,7 @@ winresource = "0.1"
 craft-update = { workspace = true }
 rfd = { workspace = true }
 deckcraft-drive = { workspace = true }
+deckcraft-ai = { workspace = true }
 deckcraft-update = { workspace = true }
 image = { workspace = true }
 cpal = { git = "https://github.com/storytold/cpal", rev = "ec472292dccc9969d9dfe407adc605b5e61f1e04" }

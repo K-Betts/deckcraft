@@ -48,6 +48,7 @@ craft::ui::words! {
         thesaurus: plain = "Thesaurus";
         revisions: plain = "Revisions";
         questions: plain = "Questions";
+        ask_ai: plain = "Ask AI";
         pane: plain = "Pane";
         slides: plain = "Slides";
         outline: plain = "Outline";
@@ -97,6 +98,7 @@ impl Content<'_, '_> {
                 "thesaurus" => &words.thesaurus,
                 "revisions" => &words.revisions,
                 "questions" => &words.questions,
+                crate::maths::ask_ai::PANE => &words.ask_ai,
                 _ => &words.pane,
             },
         }
@@ -183,6 +185,7 @@ impl PaneContent<Pane> for Content<'_, '_> {
                 "thesaurus" => thesaurus(&mut app, ui),
                 "revisions" => revisions(&mut app, ui),
                 "questions" => crate::dialogs::maths::question_pane::question_pane(&mut app, ui),
+                crate::maths::ask_ai::PANE => crate::maths::ask_ai_pane::show(&mut app, ui),
                 _ => {}
             },
         }

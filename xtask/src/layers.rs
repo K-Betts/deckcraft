@@ -55,6 +55,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("deckcraft", Class::Exempt),
     ("drive", Class::Exempt),
     ("update", Class::Exempt),
+    // Ask AI's providers and worker (native only, like drive and update).
+    ("ai", Class::Exempt),
     ("cli", Class::Exempt),
     ("web", Class::Exempt),
     ("xtask", Class::Exempt),
