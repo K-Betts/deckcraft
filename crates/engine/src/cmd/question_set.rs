@@ -130,6 +130,87 @@ pub struct SetState {
     pub answers: bool,
     pub title: String,
     pub items: Vec<SetItem>,
+    /// The instruction every question started with when the set was made ("Work out"): it is
+    /// the title, so it is left off each question that starts with it. `None`: nothing is left off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
+}
+
+/// Instructions a question can start with that read as a heading for a whole set, longest first
+/// within each family so "Simplify fully" wins over "Simplify".
+const LEADS: [&str; 13] = [
+    "work out",
+    "calculate",
+    "simplify fully",
+    "simplify",
+    "solve",
+    "expand and simplify",
+    "expand",
+    "factorise fully",
+    "factorise",
+    "factorize fully",
+    "factorize",
+    "evaluate",
+    "estimate",
+];
+
+/// The instruction a question starts with, as written, and the rest of it: "Work out $…$" →
+/// ("Work out", "$…$"). `None` when it starts with none of [`LEADS`] or nothing follows.
+pub fn split_lead(text: &str) -> Option<(&str, &str)> {
+    let t = text.trim_start();
+    let lower = t.to_lowercase();
+    let lead = LEADS.iter().filter(|l| lower.starts_with(*l)).max_by_key(|l| l.len())?;
+    // Every lead is ASCII, so its length in bytes is the same in `t`.
+    let (head, rest) = t.split_at(lead.len());
+    if !rest.starts_with(|c: char| c.is_whitespace() || c == ':' || c == ',') {
+        return None;
+    }
+    let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ':' || c == ',');
+    (!rest.trim().is_empty()).then_some((head, rest))
+}
+
+fn same_lead(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.trim().trim_end_matches([':', '.', ',']).trim().to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// The instruction all of `texts` start with (the first one's wording), when they share one.
+pub fn common_lead<'a>(texts: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut it = texts.into_iter();
+    let (first, _) = split_lead(it.next()?)?;
+    it.all(|t| split_lead(t).is_some_and(|(l, _)| same_lead(l, first))).then(|| first.to_string())
+}
+
+impl SetState {
+    /// A question as it goes on the slide: without the set's instruction when it starts with it
+    /// (a rerolled question with a different instruction keeps its own).
+    pub fn on_slide<'a>(&self, text: &'a str) -> &'a str {
+        match (&self.lead, split_lead(text)) {
+            (Some(lead), Some((l, rest))) if same_lead(l, lead) => rest,
+            _ => text,
+        }
+    }
+
+    /// A question as shown on the slide, with the set's instruction put back (for a tooltip).
+    pub fn full_text(&self, shown: &str) -> String {
+        match &self.lead {
+            Some(lead) if split_lead(shown).is_none() => format!("{lead} {shown}"),
+            _ => shown.to_string(),
+        }
+    }
+
+    /// The title a set gets when the teacher has not typed one, and the instruction it holds.
+    fn default_title(&self, questions: &[Question]) -> (String, Option<String>) {
+        match common_lead(questions.iter().map(|q| q.text.as_str())) {
+            Some(lead) => (format!("{lead}:"), Some(lead)),
+            None => (self.skill_name.clone(), None),
+        }
+    }
+
+    /// Whether the title is the one the set chose itself (so it may follow a new skill).
+    fn title_is_default(&self) -> bool {
+        self.title == self.skill_name || self.lead.as_ref().is_some_and(|l| self.title == format!("{l}:"))
+    }
 }
 
 impl SetState {
@@ -386,7 +467,7 @@ fn insert_set(s: &mut Session, p: &Value) -> Result<Value> {
     let info = set_skills(&bank).into_iter().find(|k| k.key == skill);
     let items = new_items(cmd, &types, 0, count, seed, &[])?;
     let skill_name = info.as_ref().map(|k| k.name.clone()).unwrap_or_else(|| skill.to_string());
-    let state = SetState {
+    let mut state = SetState {
         skill: skill.to_string(),
         title: title_param(p).unwrap_or_else(|| skill_name.clone()),
         skill_name,
@@ -395,7 +476,12 @@ fn insert_set(s: &mut Session, p: &Value) -> Result<Value> {
         columns,
         answers: bool_param(p, "answers").unwrap_or(false),
         items,
+        lead: None,
     };
+    if title_param(p).is_none() {
+        let questions = set_questions(cmd, &bank, &state)?;
+        (state.title, state.lead) = state.default_title(&questions);
+    }
     let replace = opt_usize_param(p, "replace", cmd)?;
     if let Some(r) = replace
         && r >= s.doc()?.doc.slides.len()
@@ -488,15 +574,16 @@ fn set_options(s: &mut Session, p: &Value) -> Result<Value> {
         if state.skill != old.skill
             && let Some(info) = set_skills(&bank).into_iter().find(|k| k.key == state.skill)
         {
-            // A title that was only the old skill's name follows the new skill.
-            if old.title == old.skill_name {
-                state.title = info.name.clone();
-            }
             state.skill_name = info.name;
             state.strand = info.strand;
         }
         let types = templates_for(cmd, &bank, &state.skill, state.difficulty)?;
         state.items = new_items(cmd, &types, 0, old.items.len(), seed, &[])?;
+        // A title the set chose itself follows the new questions; one the teacher typed stays.
+        if old.title_is_default() {
+            let questions = set_questions(cmd, &bank, &state)?;
+            (state.title, state.lead) = state.default_title(&questions);
+        }
     }
     if let Some(n) = count_param(cmd, p)? {
         if n < state.items.len() {
@@ -512,13 +599,17 @@ fn set_options(s: &mut Session, p: &Value) -> Result<Value> {
         state.columns = c;
     }
     if let Some(t) = title_param(p) {
+        // A typed title that still starts with the instruction keeps it off the questions.
+        if state.lead.as_ref().is_some_and(|l| !t.to_lowercase().starts_with(&l.to_lowercase())) {
+            state.lead = None;
+        }
         state.title = t;
     }
     if let Some(a) = bool_param(p, "answers") {
         state.answers = a;
     }
     let questions = set_questions(cmd, &bank, &state)?;
-    let same_layout = state.items.len() == old.items.len() && state.columns == old.columns && state.title == old.title;
+    let same_layout = state.items.len() == old.items.len() && state.columns == old.columns && state.title == old.title && state.lead == old.lead;
     let answers = if same_layout { refresh(s, index, &state, &questions, None)? } else { redraw(s, index, &state, &questions)? };
     Ok(result(index, &questions, answers))
 }
@@ -676,7 +767,7 @@ fn text_box(s: &mut Session, name: String, rect: [f64; 4], text: TextBody) -> Re
 fn notes(state: &SetState, questions: &[Question]) -> String {
     let mut out = String::from("Answers:\n");
     for (i, q) in questions.iter().enumerate() {
-        out.push_str(&format!("{} {}\n", letter(i), plain_answer(&q.answer)));
+        out.push_str(&format!("{} {}    ({})\n", letter(i), plain_answer(&q.answer), plain_answer(&q.text)));
     }
     let level = questions::LEVEL_NAMES.get(usize::from(state.difficulty).saturating_sub(1)).copied().unwrap_or("");
     out.push_str(&format!("\nSkill: {} ({level})", state.skill_name));
@@ -721,7 +812,7 @@ fn set_tag(s: &mut Session, index: usize, key: &str, value: String) -> Result<()
 /// Draws the set (and its answers slide) at `at`. With `replacing`, the slide now just after the
 /// new one is the slide it replaces, and is removed. Returns the set's index and the answers'.
 fn draw(s: &mut Session, state: &SetState, questions: &[Question], at: usize, replacing: bool) -> Result<(usize, Option<usize>)> {
-    let texts: Vec<&str> = questions.iter().map(|q| q.text.as_str()).collect();
+    let texts: Vec<&str> = questions.iter().map(|q| state.on_slide(&q.text)).collect();
     let index = draw_grid(s, &state.title, &texts, state.columns, QUESTION_SHAPE, TEXT, at)?;
     s.execute("slide.notes", &json!({"text": notes(state, questions), "index": index}))?;
     let tag = serde_json::to_string(state).map_err(|e| bad("questions.insertSet", e.to_string()))?;
@@ -761,7 +852,7 @@ fn refresh(s: &mut Session, index: usize, state: &SetState, questions: &[Questio
     if has_answers != state.answers {
         return redraw(s, index, state, questions);
     }
-    let texts: Vec<&str> = questions.iter().map(|q| q.text.as_str()).collect();
+    let texts: Vec<&str> = questions.iter().map(|q| state.on_slide(&q.text)).collect();
     let answer_texts: Vec<&str> = questions.iter().map(|q| q.answer.as_str()).collect();
     let mut targets = vec![(index, QUESTION_SHAPE, texts, TEXT)];
     if has_answers {

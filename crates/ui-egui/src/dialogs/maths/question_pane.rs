@@ -387,7 +387,7 @@ fn set_slide(app: &mut SlideApp, ui: &mut Ui, index: usize, slide: &deckcraft_mo
             let w = (ui.available_width() - 32.0).max(40.0);
             ui.allocate_ui_with_layout(vec2(w, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_width(w);
-                ui.add(egui::Label::new(RichText::new(q).color(t.text)).truncate()).on_hover_text(q);
+                ui.add(egui::Label::new(RichText::new(q).color(t.text)).truncate()).on_hover_text(state.full_text(q));
             });
             clicked = reroll_button(ui, &t, &format!("New question for {letter}")).clicked();
         });

@@ -16,6 +16,12 @@ const BANK: &str = r#"{"version": 1, "templates": [
   {"id": "frac-c1", "topic": "Number", "subtopic": "Adding fractions", "difficulty": 2,
    "vars": [["b", {"int": [5, 12]}], ["a", {"int": [1, 4]}], ["c", {"int": [1, 4]}]], "calc": [["t", "a + c"]], "check": ["t - c == a"],
    "text": "Work out $\\frac{[[a]]}{[[b]]} + \\frac{[[c]]}{[[b]]}$", "answer": "$\\frac{[[t]]}{[[b]]}$"},
+  {"id": "simp-c1", "topic": "Algebra", "subtopic": "Simplifying", "difficulty": 2,
+   "vars": [["a", {"int": [2, 9]}], ["b", {"int": [2, 9]}]], "calc": [["c", "a + b"]], "check": ["c - b == a"],
+   "text": "Simplify $[[a]]x + [[b]]x$", "answer": "$[[c]]x$"},
+  {"id": "simp-c2", "topic": "Algebra", "subtopic": "Simplifying", "difficulty": 2,
+   "vars": [["a", {"int": [2, 9]}], ["b", {"int": [2, 9]}]], "calc": [["c", "a * b"]], "check": ["c / b == a"],
+   "text": "Simplify fully $[[a]]x \\times [[b]]$", "answer": "$[[c]]x$"},
   {"id": "fig-c1", "topic": "Geometry", "subtopic": "Angles on a line", "difficulty": 2,
    "vars": [["a", {"int": [20, 80]}]], "calc": [["x", "180 - a"]],
    "text": "Find x", "answer": "[[x]]", "diagram": {"kind": "angles-line", "angles": ["[[a]]", "x"]}}
@@ -23,6 +29,7 @@ const BANK: &str = r#"{"version": 1, "templates": [
 
 const NEG: &str = "Number · Subtracting with negatives";
 const FRAC: &str = "Number · Adding fractions";
+const SIMP: &str = "Algebra · Simplifying";
 
 fn session() -> Session {
     Session::with_new()
@@ -84,7 +91,7 @@ fn a_set_is_a_lettered_grid_of_its_skill_with_answers_in_the_notes_and_its_seeds
 #[test]
 fn a_fraction_stays_inside_its_line_as_an_inline_equation() {
     let mut s = session();
-    let i = insert(&mut s, json!({"skill": FRAC, "count": 4}));
+    let i = insert(&mut s, json!({"skill": FRAC, "count": 4, "title": "Fractions"}));
     let slide = &s.doc().unwrap().doc.slides[i];
     let q = slide.shapes.iter().find(|sh| sh.name == "Set question a)").unwrap();
     let body = q.text.as_ref().unwrap();
@@ -163,7 +170,7 @@ fn options_change_the_count_level_and_skill_keeping_what_they_can() {
     s.execute("questions.setOptions", &p(json!({"index": i, "skill": FRAC, "difficulty": 2}))).unwrap();
     let st = state(&s, i);
     assert!(st.items.iter().all(|it| it.template == "frac-c1"));
-    assert_eq!(st.title, "Adding fractions", "a title that was the skill's name follows the skill");
+    assert_eq!(st.title, "Work out:", "a title the set chose follows the skill: here its shared instruction");
 
     // A level the skill does not have is refused and changes nothing.
     let before = state(&s, i);
@@ -256,7 +263,7 @@ fn skills_list_only_what_a_set_can_hold_and_bad_requests_are_refused() {
     let mut s = session();
     let r = s.execute("questions.skills", &p(json!({}))).unwrap();
     let keys: Vec<&str> = r["skills"].as_array().unwrap().iter().filter_map(|k| k["key"].as_str()).collect();
-    assert_eq!(keys, [NEG, FRAC], "the figure question is left out");
+    assert_eq!(keys, [NEG, FRAC, SIMP], "the figure question is left out");
     assert_eq!(r["skills"][0]["levels"], json!([1, 2, 0, 0]));
     let r = s.execute("questions.skills", &p(json!({"search": "fraction"}))).unwrap();
     assert_eq!(r["skills"].as_array().unwrap().len(), 1);
@@ -287,4 +294,51 @@ fn the_built_in_bank_makes_sets_too() {
     assert_eq!(r["count"], DEFAULT_COUNT as u64);
     let i = r["index"].as_u64().unwrap() as usize;
     assert_eq!(s.execute("questions.setInfo", &json!({"index": i})).unwrap()["kind"], "set");
+}
+
+#[test]
+fn a_shared_instruction_becomes_the_title_and_leaves_the_questions() {
+    let mut s = session();
+    let i = insert(&mut s, json!({"skill": FRAC, "count": 6}));
+    let st = state(&s, i);
+    assert_eq!((st.title.as_str(), st.lead.as_deref()), ("Work out:", Some("Work out")));
+    let shown = shown(&s, i);
+    assert!(shown.iter().all(|q| !q.to_lowercase().contains("work out")), "{shown:?}");
+    assert_eq!(st.full_text(&shown[0]), format!("Work out {}", shown[0]), "the pane's tooltip has the whole question");
+    let n = notes(&s, i);
+    assert!(n.lines().filter(|l| l.contains("(Work out")).count() == 6, "the notes keep the whole question: {n}");
+
+    // A reroll keeps the title and the shorter questions.
+    s.execute("questions.rerollAll", &p(json!({"index": i, "seed": 8}))).unwrap();
+    assert!(shown_questions(&s.doc().unwrap().doc.slides[i]).iter().all(|q| !q.contains("Work out")));
+
+    // A typed title without the instruction puts it back on every question.
+    s.execute("questions.setOptions", &p(json!({"index": i, "title": "Fractions starter"}))).unwrap();
+    assert_eq!(state(&s, i).lead, None);
+    assert!(shown_questions(&s.doc().unwrap().doc.slides[i]).iter().all(|q| q.starts_with("Work out")));
+}
+
+#[test]
+fn different_instructions_stay_on_their_questions() {
+    let mut s = session();
+    let i = insert(&mut s, json!({"skill": SIMP, "count": 4}));
+    let st = state(&s, i);
+    assert_eq!((st.title.as_str(), st.lead.as_deref()), ("Simplifying", None), "Simplify and Simplify fully differ");
+    let shown = shown(&s, i);
+    assert!(shown.iter().all(|q| q.starts_with("Simplify")), "{shown:?}");
+}
+
+#[test]
+fn instructions_are_matched_whatever_their_case_and_punctuation() {
+    assert_eq!(common_lead(["Work out: $3 + 4$", "work out $5$", "WORK OUT, $7$"]).as_deref(), Some("Work out"));
+    assert_eq!(common_lead(["Work out $3$", "Calculate $4$"]), None, "mixed");
+    assert_eq!(common_lead(["Simplify $3x + x$", "Simplify fully $6x/2$"]), None, "the longer phrase is its own");
+    assert_eq!(split_lead("Workout $3$"), None, "a whole word only");
+    assert_eq!(split_lead("Work out"), None, "nothing left to ask");
+    assert_eq!(split_lead("Solve $2x = 6$"), Some(("Solve", "$2x = 6$")));
+    // A rerolled question with another instruction keeps it.
+    let st = SetState { lead: Some("Work out".into()), ..SetState::default() };
+    assert_eq!(st.on_slide("work out: $1 + 2$"), "$1 + 2$");
+    assert_eq!(st.on_slide("Calculate $1 + 2$"), "Calculate $1 + 2$");
+    assert_eq!(st.full_text("Calculate 1 + 2"), "Calculate 1 + 2");
 }
