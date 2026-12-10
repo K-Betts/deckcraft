@@ -1,6 +1,6 @@
 {
   "all": {
-    "radius.surface": 8,
+    "radius.surface": 16,
     "size.bar.status": 28,
     "size.bar.title": 38,
     "size.icon.glyph_md": 16,
