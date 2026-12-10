@@ -18,6 +18,7 @@ pub mod hub_bank;
 pub mod ideas;
 pub mod insert;
 pub mod inspect;
+pub mod maths_catalog;
 pub mod media;
 pub mod merge;
 pub mod picture_style;
@@ -177,6 +178,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         v.extend(teacher_ink::specs());
         v.extend(practice::specs());
         v.extend(question_set::specs());
+        v.extend(maths_catalog::specs());
         v.extend(exam::specs());
         v.extend(exam_library::specs());
         v.extend(hub_bank::specs());

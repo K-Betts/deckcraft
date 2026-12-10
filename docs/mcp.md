@@ -7,6 +7,57 @@ request frames are limited to 16 MiB including the newline; oversized frames rec
 error and are drained so the next request can still be handled. Invalid UTF-8 frames receive a
 parse error.
 
+## Connecting an AI app (maths edition)
+
+This fork has no ArtCraft Launcher, so DeckCraft has a switch of its own: *Preferences › AI
+Integrations › Let AI apps use DeckCraft*. It is **off by default**; nothing listens and no agent
+reaches the window until the teacher turns it on.
+
+- **The switch** is saved as `{"letAiApps": true}` in `ai-apps.json` in the settings folder (apart
+  from upstream's `agents.json`, which the app rewrites whole). The window reads it at start and
+  `app.agents {letAiApps}` changes it; `deckcraft-cli mcp` reads it before every tool call
+  (`agent_settings::allowed_now`). With the suite's `AI-MCP` flag on, the launcher's switch decides
+  instead, as upstream. Agents can't flip it: `app.agents` refuses every change from a confined
+  request.
+- **While on**, upstream's `AgentLink` does the rest unchanged: loopback only, a token in the
+  settings folder, `agent-connection.json`, and every file an agent opens or saves confined to the
+  agent folders (below). The page shows *Off*, *On: waiting for an AI app*, or *An AI app is
+  connected* (a request in the last two minutes), and the folders agents may use.
+- **Connect buttons**: *Copy setup for:* Claude Desktop, Claude Code, LM Studio, Gemini CLI put
+  that app's setup on the clipboard (`app.aiSetup {client, copy}`), naming the `deckcraft-cli`
+  inside the app bundle (`DeckCraft.app/Contents/MacOS/deckcraft-cli`) by its full path. DeckCraft
+  never edits those apps' configuration files; the teacher pastes the setup in:
+
+  | App | Where | Setup |
+  |---|---|---|
+  | Claude Desktop | Settings › Developer › Edit Config (`~/Library/Application Support/Claude/claude_desktop_config.json`), then quit and reopen Claude | `{"mcpServers": {"deckcraft": {"command": "/Applications/DeckCraft.app/Contents/MacOS/deckcraft-cli", "args": ["mcp"]}}}` |
+  | Claude Code | Terminal | `claude mcp add --transport stdio --scope user deckcraft -- /Applications/DeckCraft.app/Contents/MacOS/deckcraft-cli mcp` |
+  | LM Studio | Program › Install › Edit mcp.json (`~/.lmstudio/mcp.json`) | the same `mcpServers` entry as Claude Desktop |
+  | Gemini CLI | `~/.gemini/settings.json` | the same `mcpServers` entry |
+
+- **Privacy**: the page says what an AI app can see (every open presentation and the agent
+  folders), that cloud AI apps send what they read to their provider, and that decks with pupil
+  names, marks or photos shouldn't be open while a cloud AI app is connected; a local model (LM
+  Studio) is suggested for those.
+- **While DeckCraft is closed** the closed-app choice applies (default: open DeckCraft and wait).
+
+### Maths tools
+
+| Tool | Engine command | What it does |
+|---|---|---|
+| `maths_skills` | `maths.skills` | Search the scheme-of-work skills: `key`, name, year, block, questions per level, `practiceTypes` |
+| `exam_skills` | `maths.examSkills` | Strands and skills of the revision hub's exam questions |
+| `make_practice_slide` | `slide.practice` (+ `slide.practiceAnswers`) | 1-16 generated questions for a skill, answers on click and in the notes; `answers_slide: true` adds an answers slide |
+| `change_practice_slide` | `slide.practice {reroll \| more}` | New numbers, or more questions of the same types |
+| `answers_slide` | `slide.practiceAnswers` | An answers slide after a practice slide (every answer showing), updated in place after a reroll |
+| `make_get_ready_starter` | `slide.getReady` | A Get Ready retrieval starter (1-8 cards, per-card `slots`) |
+| `make_exam_question` | `slide.hubExamQuestion` | A revision hub exam question by id, strand, skill or tier |
+| `insert_equation` | `insert.equation` | An equation typed in linear form; `text.toEquation` turns selected typed text into one |
+
+A teacher's "a Year 7 starter on subtracting negatives: 12 questions and an answers slide" becomes
+`maths_skills {search: "negative", year: "Y7"}` → `make_practice_slide {skill, count: 12,
+answers_slide: true}` → `render_slide`.
+
 ## Agents in the open window
 
 One switch serves every Craft app: *ArtCraft Launcher › Settings › AI agents*. With the suite's
@@ -136,6 +187,7 @@ files it was given rather than guarding against other software on the computer.
 | `screenshot` | The whole window, UI included (open window) |
 | `call_app` | Any [control protocol](control-protocol.md) method (open window) |
 | `agent_folders` | Where the app opens and saves files for agents (`read_folder`, `write_folder`) |
+| `maths_skills`, `exam_skills`, `make_practice_slide`, `change_practice_slide`, `answers_slide`, `make_get_ready_starter`, `make_exam_question`, `insert_equation` | The maths tools (above) |
 
 A tool refuses an argument that is not in its schema (`insert_chart: unknown argument "data" (expected: categories, h, series, title, type, w, x, y)`). Keys inside `run_command`'s `params` are that command's parameters.
 

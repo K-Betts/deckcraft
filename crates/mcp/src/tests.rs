@@ -409,3 +409,56 @@ fn stdio_cancel_and_batch_transcript() {
     assert_eq!(replies[2], json!([{"jsonrpc": "2.0", "id": 2, "result": {}}]));
     assert_eq!(replies[3], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
 }
+
+/// The maths tools: an agent asked for "a Year 7 starter on negative numbers, 12 questions and an
+/// answers slide" finds a skill, makes the practice slide with its answers slide, rerolls it and
+/// brings the answers up to date, and adds an equation, all through MCP.
+#[test]
+fn agent_makes_a_maths_practice_slide_with_answers() {
+    let mut s = Server::new(Box::new(Headless::new()));
+    let tools = call(&mut s, 2, "tools/list", json!({}));
+    let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for n in [
+        "maths_skills",
+        "exam_skills",
+        "make_practice_slide",
+        "change_practice_slide",
+        "answers_slide",
+        "make_get_ready_starter",
+        "make_exam_question",
+        "insert_equation",
+    ] {
+        assert!(names.contains(&n), "{n}");
+    }
+    let init = call(&mut s, 1, "initialize", json!({}));
+    assert!(init["result"]["instructions"].as_str().unwrap().contains("maths_skills"));
+
+    tool(&mut s, "new_presentation", json!({}));
+    let found = tool(&mut s, "maths_skills", json!({"search": "subtracting negatives", "year": "Y7"}));
+    let skill = found["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["practiceTypes"].as_u64().unwrap() > 0)
+        .expect("a negative-number skill with question types");
+    let made = tool(&mut s, "make_practice_slide", json!({"skill": skill["key"], "count": 12, "title": "Starter", "answers_slide": true, "seed": 3}));
+    assert_eq!(made["practice"]["count"], 12);
+    let practice = made["practice"]["index"].as_u64().unwrap();
+    assert_eq!(made["answers"]["index"].as_u64().unwrap(), practice + 1);
+    let answers = tool(&mut s, "inspect_slide", json!({"index": practice + 1}));
+    assert!(answers.to_string().contains("Starter: answers"), "{answers}");
+
+    tool(&mut s, "change_practice_slide", json!({"index": practice, "seed": 8}));
+    let again = tool(&mut s, "answers_slide", json!({"index": practice}));
+    assert_eq!(again["replaced"], true);
+
+    let eq = tool(&mut s, "insert_equation", json!({"linear": "x=(-b+-sqrt(b^2-4ac))/(2a)", "x": 100, "y": 100, "w": 400, "h": 80}));
+    assert!(eq["id"].as_u64().is_some(), "{eq}");
+    // Without the hub's exam questions the exam tools say so rather than fail oddly.
+    assert_eq!(tool(&mut s, "exam_skills", json!({}))["questions"], 0);
+    let r = call(&mut s, 9, "tools/call", json!({"name": "make_exam_question", "arguments": {"strand": "Number"}}));
+    assert_eq!(r["result"]["isError"], true);
+    // A misspelt argument is refused, as for every tool.
+    let r = call(&mut s, 9, "tools/call", json!({"name": "make_practice_slide", "arguments": {"skills": "x"}}));
+    assert_eq!(r["result"]["isError"], true);
+}

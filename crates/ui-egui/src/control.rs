@@ -307,6 +307,10 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
         "app.agents" => wrap(crate::agents::command(app, p)),
         #[cfg(target_arch = "wasm32")]
         "app.agents" => err("agents in the open window need the desktop app"),
+        #[cfg(not(target_arch = "wasm32"))]
+        "app.aiSetup" => wrap(crate::agents::setup_command(app, ctx, p)),
+        #[cfg(target_arch = "wasm32")]
+        "app.aiSetup" => err("AI apps connect to the desktop app"),
         "ui.iconSheet" => wrap(icon_sheet(app, ctx, p)),
         "ui.contextMenu" => wrap(open_context_menu(app, ctx, p)),
         "ui.paneState" => wrap(set_pane_state(app, ctx, p)),

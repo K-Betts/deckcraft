@@ -244,12 +244,25 @@ struct AgentsPart {
     applied: Option<craft::automation::agents::AgentSettings>,
     status: craft::automation::agents::AgentLinkStatus,
     mcp_flag: bool,
+    /// The maths edition's page (no launcher): the switch, the link and the setup to copy.
+    ai: Option<crate::agents::page::AiPage>,
+    /// The switch and Copy buttons pressed, run as commands by [`pump`].
+    ai_actions: Vec<(&'static str, Value)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AgentsPart {
     fn new(settings: craft::automation::agents::AgentSettings, status: craft::automation::agents::AgentLinkStatus, mcp_flag: bool) -> Self {
-        let mut part = Self { draft: Default::default(), saved: settings.clone(), opening: settings, applied: None, status, mcp_flag };
+        let mut part = Self {
+            draft: Default::default(),
+            saved: settings.clone(),
+            opening: settings,
+            applied: None,
+            status,
+            mcp_flag,
+            ai: None,
+            ai_actions: Vec::new(),
+        };
         part.reset();
         part
     }
@@ -268,6 +281,11 @@ impl AgentsPart {
     /// ArtCraft Launcher's switch decides; the page has none of its own); without it, a line that
     /// says so, as DeckCraft had no agent settings before the switch. Returns whether the draft changed.
     fn show(&mut self, ui: &mut Ui) -> bool {
+        if !self.mcp_flag
+            && let Some(ai) = &self.ai
+        {
+            return crate::agents::page::show(ui, ai, &mut self.draft, &mut self.ai_actions);
+        }
         if !self.mcp_flag {
             craft::ui::display::Text::new(tl!(
                 "Agents use DeckCraft without a window. The ArtCraft Launcher's Settings › AI agents switch lets them into the open window once the suite's AI-MCP flag is on."
@@ -383,7 +401,7 @@ impl PreferencesModel for PreferencesDialog {
         let mut pages = vec![page];
         #[cfg(not(target_arch = "wasm32"))]
         if self.agents.is_some() {
-            let keywords = "agents AI MCP ArtCraft Launcher control port folders";
+            let keywords = "agents AI MCP Claude Gemini LM Studio connect privacy ArtCraft Launcher control port folders";
             pages.push(PageSpec::custom(crate::agents::PAGE, crate::agents::PAGE_TITLE).keywords(keywords).resettable(false));
         }
         pages
@@ -620,7 +638,8 @@ impl StackDialog for PreferencesDialog {
 }
 
 /// Opens Preferences, retaining an already-open transaction.
-pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _params: &Value) -> Result<Option<DialogId>, String> {
+/// `{page?}` opens it at that page (e.g. `integrations`, AI Integrations).
+pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, params: &Value) -> Result<Option<DialogId>, String> {
     pump(app, ctx, host);
     if host.get_mut::<PreferencesDialog>().is_none() {
         let draft = of(app);
@@ -637,8 +656,17 @@ pub(crate) fn open(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost, _pa
             has_drive: app.services.maths.drive.is_some(),
             check_now: false,
             #[cfg(not(target_arch = "wasm32"))]
-            agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| AgentsPart::new(settings, status, mcp_flag)),
+            agents: crate::agents::page_state(app).map(|(settings, status, mcp_flag)| {
+                let mut part = AgentsPart::new(settings, status, mcp_flag);
+                part.ai = crate::agents::page::snapshot(app);
+                part
+            }),
         });
+    }
+    if let Some(page) = params.get("page").and_then(Value::as_str)
+        && let Some(dialog) = host.get_mut::<PreferencesDialog>()
+    {
+        dialog.state.selected = page.to_owned();
     }
     Ok(Some(dialog_id("preferences")))
 }
@@ -680,7 +708,7 @@ pub(crate) fn pump(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost) {
         write(app, &draft);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pump_agents(app, host);
+    pump_agents(app, _ctx, host);
     if let Some(result) = host.take_by_id::<PreferencesDialog>(dialog_id("preferences")) {
         match result {
             DialogResult::Ok(ok) => {
@@ -712,8 +740,17 @@ pub(crate) fn pump(app: &mut SlideApp, _ctx: &Context, host: &mut DialogHost) {
 /// Saves the agent settings the AI Integrations page applied, and shows the link's state as it is
 /// now. A refused save (an agent's input clicked it) puts the page back to the saved settings.
 #[cfg(not(target_arch = "wasm32"))]
-fn pump_agents(app: &mut SlideApp, host: &mut DialogHost) {
+fn pump_agents(app: &mut SlideApp, ctx: &Context, host: &mut DialogHost) {
     let Some(agents) = host.get_mut::<PreferencesDialog>().and_then(|dialog| dialog.agents.as_mut()) else { return };
+    for (method, params) in std::mem::take(&mut agents.ai_actions) {
+        let done = match method {
+            "app.aiSetup" => crate::agents::setup_command(app, ctx, &params),
+            _ => crate::agents::command(app, &params),
+        };
+        if let Err(error) = done {
+            app.set_status(error);
+        }
+    }
     if app.dialogs.agents_opening.is_none() {
         app.dialogs.agents_opening = Some(agents.opening.clone());
     }
@@ -728,6 +765,7 @@ fn pump_agents(app: &mut SlideApp, host: &mut DialogHost) {
         agents.status = status;
         agents.mcp_flag = mcp_flag;
     }
+    agents.ai = crate::agents::page::snapshot(app);
 }
 
 /// Saves `settings` as the agent settings (`app.agents`), unless they are saved already; a refusal

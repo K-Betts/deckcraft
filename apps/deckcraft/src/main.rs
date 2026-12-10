@@ -116,14 +116,14 @@ fn write_agent_settings(dir: &std::path::Path, settings: &craft::automation::age
     })
 }
 
-/// Agents in the open window (`deckcraft_ui_egui::agents`): while the ArtCraft Launcher's switch
-/// names DeckCraft, the window serves agents on loopback and publishes the connection in its
+/// Agents in the open window (`deckcraft_ui_egui::agents`): while Preferences › AI Integrations ›
+/// Let AI apps use DeckCraft is on (or the ArtCraft Launcher's switch names DeckCraft), the window serves agents on loopback and publishes the connection in its
 /// settings folder `dir`, where `deckcraft-cli mcp` finds it. A connection file a crashed run left
 /// is removed first. With `--control` (`launched`, the server it started, or `None` when it
 /// couldn't listen) that channel serves the whole run and the link stays off.
 fn agents_link(ctx: &egui::Context, dir: std::path::PathBuf, control: bool, launched: Option<&Listening>) -> deckcraft_ui_egui::agents::Agents {
     use craft::automation::agents::{AgentSwitch, remove_stale_connection};
-    use deckcraft_ui_egui::agents::{Agents, LAUNCHER_APP_ID, SaveFn};
+    use deckcraft_ui_egui::agents::{Agents, LAUNCHER_APP_ID, SaveFn, SaveSwitchFn};
     remove_stale_connection(&dir);
     let switch = AgentSwitch::watch(LAUNCHER_APP_ID, {
         let ctx = ctx.clone();
@@ -134,7 +134,14 @@ fn agents_link(ctx: &egui::Context, dir: std::path::PathBuf, control: bool, laun
         write_agent_settings(&save_dir, settings).map_err(|e| format!("couldn't save the agent settings in {}: {e}", save_dir.display()))
     });
     let version = format!("DeckCraft {}", deckcraft_ui_egui::flavor::version());
-    let agents = Agents::new(Some(dir.clone()), version, switch, agent_settings::read_settings(&dir), save);
+    let switch_dir = dir.clone();
+    let save_switch: SaveSwitchFn = Box::new(move |on| {
+        agent_settings::write_switch(&switch_dir, on).map_err(|e| format!("couldn't save Let AI apps use DeckCraft in {}: {e}", switch_dir.display()))
+    });
+    let cli = std::env::current_exe().ok().and_then(|exe| deckcraft_ui_egui::agents::setup::cli_beside(&exe));
+    let agents = Agents::new(Some(dir.clone()), version, switch, agent_settings::read_settings(&dir), save)
+        .with_own_switch(agent_settings::read_switch(&dir), save_switch)
+        .with_cli(cli);
     if control { agents.launched_with_control(launched.map(|l| l.addr.port())) } else { agents }
 }
 

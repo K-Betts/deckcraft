@@ -66,10 +66,10 @@ const FOLDERS_DESCRIPTION: &str = craft::control::agents::FOLDERS_TOOL_DESCRIPTI
 #[cfg(target_arch = "wasm32")]
 const FOLDERS_DESCRIPTION: &str = "Where this session opens and saves files for agents (read_folder, write_folder; null for none).";
 
-const APP_ONLY: &str = " Needs the open DeckCraft window (AI agents on in ArtCraft Launcher › Settings › AI agents).";
+const APP_ONLY: &str = " Needs the open DeckCraft window (DeckCraft › Preferences › AI Integrations › Let AI apps use DeckCraft).";
 
 pub fn tool_definitions() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         tool(
             "list_commands",
             "List commands",
@@ -294,6 +294,117 @@ pub fn tool_definitions() -> Vec<Value> {
             false,
         ),
         tool("agent_folders", "Agent folders", FOLDERS_DESCRIPTION, obj(json!({}), &[]), true),
+    ];
+    tools.extend(maths_tools());
+    tools
+}
+
+/// The maths edition's tools: find a skill, then make practice, Get Ready and exam question slides
+/// and equations from it. Each is one engine command (or two), named here so an AI app finds them.
+fn maths_tools() -> Vec<Value> {
+    let year = || string("Year group: Y7, Y8, Y9, Y10 or Y11");
+    let skill = || string("A skill `key` from maths_skills (the most reliable way to choose questions)");
+    let at = || int("Slide index for the new slide (default: after the current slide)");
+    let seed = || int("Seed for the random numbers; another seed gives different questions");
+    vec![
+        tool(
+            "maths_skills",
+            "Find maths skills",
+            "Search the scheme-of-work skills (small steps) the maths question bank has, e.g. {search: \"subtracting negatives\", year: \"Y7\"} (the scheme says \"directed numbers\" for negatives). Each result has a `key` to pass as `skill` to make_practice_slide or make_get_ready_starter,              how many questions it has at each level [support, core, stretch, exam style], and `practiceTypes` (question types make_practice_slide can generate; 0 means use make_get_ready_starter for that skill).              If a search finds nothing, try fewer or other words, or no year.",
+            obj(
+                json!({"search": string("Words that must all appear in the skill name, block, topic or keywords"), "year": year(), "topic": string("An exact topic name"), "limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Most results (default 30)"}}),
+                &[],
+            ),
+            true,
+        ),
+        tool(
+            "exam_skills",
+            "List exam question strands",
+            "The strands and skills of the revision hub's GCSE exam questions, for make_exam_question. Empty when this DeckCraft has no hub exam questions.",
+            obj(json!({"strand": string("Only this strand's skills")}), &[]),
+            true,
+        ),
+        tool(
+            "make_practice_slide",
+            "Make a practice slide",
+            "A slide of 1-16 maths questions generated from question types (new numbers each time), each answer appearing on click and all answers in the speaker notes.              mode \"example\" makes one large worked-example question instead. Choose the questions with `skill` (from maths_skills; best), or `search`/`topic` plus optional `year` and `difficulty`.              answers_slide: true also adds a slide right after it with every answer showing. Returns the slide index and question ids.",
+            obj(
+                json!({
+                    "skill": skill(),
+                    "search": string("Words to find question types by, when no skill is given"),
+                    "topic": string("An exact topic, when no skill is given"),
+                    "year": year(),
+                    "difficulty": {"type": "integer", "minimum": 1, "maximum": 4, "description": "1 support, 2 core, 3 stretch, 4 exam style"},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 16, "description": "How many questions (default 6)"},
+                    "mode": {"type": "string", "enum": ["practice", "example"], "description": "practice: a grid of questions (default); example: one large question"},
+                    "title": string("Slide title (default Practice)"),
+                    "seed": seed(),
+                    "at": at(),
+                    "answers_slide": boolean("Also add an answers slide after it")
+                }),
+                &[],
+            ),
+            false,
+        ),
+        tool(
+            "change_practice_slide",
+            "New numbers or more questions",
+            "On a practice slide made by make_practice_slide: `reroll: true` gives every question new numbers; `more: n` adds n questions of the same types. Then run answers_slide again to bring its answers slide up to date.",
+            obj(
+                json!({"index": int("The practice slide (default: the current slide)"), "reroll": boolean("New numbers for every question"), "more": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Add this many questions"}, "seed": seed()}),
+                &[],
+            ),
+            false,
+        ),
+        tool(
+            "answers_slide",
+            "Answers slide",
+            "Add an answers slide right after a practice slide (the same cards with every answer showing), or bring the one already there up to date after a reroll.",
+            obj(
+                json!({"index": int("The practice slide (default: the current slide)"), "title": string("Title (default: the practice slide's title and Answers)")}),
+                &[],
+            ),
+            false,
+        ),
+        tool(
+            "make_get_ready_starter",
+            "Make a Get Ready starter",
+            "A retrieval starter slide of 1-8 question cards (default 4, headed Last lesson, Last week, Last topic, Last year), each with its answer on click, plus a full-screen slide per question.              Give `slots` for a different skill or topic and level per card, or `skill`/`topic`/`difficulty`/`count` for the same on every card. Uses the question bank's own questions (not generated ones).",
+            obj(
+                json!({
+                    "slots": {"type": "array", "minItems": 1, "maxItems": 8, "items": obj(json!({"skill": skill(), "topic": string("Topic"), "difficulty": {"type": "integer", "minimum": 1, "maximum": 4}, "year": year(), "search": string("Words to find")}), &[]), "description": "One entry per card"},
+                    "skill": skill(),
+                    "topic": string("Topic for every card, when no slots or skill"),
+                    "difficulty": {"type": "integer", "minimum": 1, "maximum": 4, "description": "Level for every card"},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Cards, when no slots (default 4)"},
+                    "headings": {"description": "true for the default headings, false for none, or a list of card headings"},
+                    "seed": seed(),
+                    "at": at()
+                }),
+                &[],
+            ),
+            false,
+        ),
+        tool(
+            "make_exam_question",
+            "Make an exam question slide",
+            "A slide with a real GCSE-style exam question from the revision hub (picture of the question, marks and source). Choose by `id`, or by `strand`/`skill` (from exam_skills) and `tier`; `seed` picks among the matches. Needs this DeckCraft to have the hub's exam questions.",
+            obj(
+                json!({"id": string("A question id (exam-<paper>-Q<n>)"), "strand": string("Strand from exam_skills"), "skill": string("Skill from exam_skills"), "tier": {"type": "string", "enum": ["Foundation", "Higher"]}, "seed": seed(), "at": at()}),
+                &[],
+            ),
+            false,
+        ),
+        tool(
+            "insert_equation",
+            "Insert an equation",
+            "Insert a maths equation typed in linear form, as in Word: x^2, (a+b)/(c), sqrt(x), x_1, pi, theta, +-, <=, sum_(i=1)^n i. Without a box it goes in the middle of the slide.              To make typed text inside a text box into an equation, select that text and run_command text.toEquation.",
+            obj(
+                json!({"linear": string("The equation, e.g. x=(-b+-sqrt(b^2-4ac))/(2a)"), "x": num("Left"), "y": num("Top"), "w": num("Width"), "h": num("Height")}),
+                &["linear"],
+            ),
+            false,
+        ),
     ]
 }
 
@@ -503,6 +614,40 @@ pub fn call_tool(b: &mut dyn Backend, name: &str, a: &Value) -> ToolResult {
             wrap(b.call(m, a.get("params").cloned().unwrap_or(json!({}))))
         }
         "agent_folders" => wrap(b.call(crate::headless::FOLDERS_METHOD, json!({}))),
+        "maths_skills" => wrap(exec(b, "maths.skills", a)),
+        "exam_skills" => wrap(exec(b, "maths.examSkills", a)),
+        "make_practice_slide" => {
+            let mut p = a.clone();
+            let answers = p.as_object_mut().and_then(|o| o.remove("answers_slide")).and_then(|v| v.as_bool()).unwrap_or(false);
+            let made = match exec(b, "slide.practice", p) {
+                Ok(v) => v,
+                Err(e) => return ToolResult::error(e),
+            };
+            if !answers {
+                return ToolResult::json(&made);
+            }
+            match exec(b, "slide.practiceAnswers", json!({"index": made.get("index")})) {
+                Ok(r) => ToolResult::json(&json!({"practice": made, "answers": r})),
+                Err(e) => ToolResult::error(format!("the practice slide was made ({made}), but not its answers slide: {e}")),
+            }
+        }
+        "change_practice_slide" => {
+            let mut p = a.clone();
+            if p.get("more").is_none() && p.get("reroll").is_none() {
+                p["reroll"] = json!(true);
+            }
+            wrap(exec(b, "slide.practice", p))
+        }
+        "answers_slide" => wrap(exec(b, "slide.practiceAnswers", a)),
+        "make_get_ready_starter" => wrap(exec(b, "slide.getReady", a)),
+        "make_exam_question" => wrap(exec(b, "slide.hubExamQuestion", a)),
+        "insert_equation" => {
+            let mut p = json!({"linear": a.get("linear")});
+            if let (Some(x), Some(y), Some(w), Some(h)) = (f(&a, "x"), f(&a, "y"), f(&a, "w"), f(&a, "h")) {
+                p["rect"] = json!([x, y, w, h]);
+            }
+            wrap(exec(b, "insert.equation", p))
+        }
         other => ToolResult::error(format!("unknown tool `{other}`")),
     }
 }
