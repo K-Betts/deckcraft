@@ -54,6 +54,7 @@ pub(crate) fn ui(app: &mut SlideApp, ui: &mut Ui, bcx: &mut BodyCx<'_>) {
         return;
     };
     let Some(mut show) = app.show.take() else { return };
+    let doc = show.shown_doc(doc, app.ui.maths.projector_contrast);
     let now = show.clock(frame::clock(&ctx));
     show.observe_visible_frame(now, web_time::Instant::now());
     if !show.started {

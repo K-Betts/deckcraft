@@ -1395,3 +1395,67 @@ fn small_letters_are_typed_no_taller_than_they_were_written() {
     let area = overlay(&mut h).texts[0].area;
     assert!(area.height() <= 1.2 * written.height(), "typed {} against {}", area.height(), written.height());
 }
+
+/// View ▸ Teacher ▸ Colour-blind-safe pens: the pens and highlighters switch to the Okabe–Ito
+/// colours, and a colour already chosen moves to its partner (red to vermilion and back).
+#[test]
+fn colour_safe_pens_switch_the_colours_on_offer_and_the_chosen_one() {
+    use crate::maths::teacher_overlay::{HIGHLIGHT_COLOURS, PEN_COLOURS, SAFE_HIGHLIGHT_COLOURS, SAFE_PEN_COLOURS, highlight_colour};
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).pen_colour = PEN_COLOURS[2].1;
+    assert_eq!(h.state_mut().run("show.teacherColourSafe", json!({"on": true})).unwrap(), json!({"on": true}));
+    h.run_steps(2);
+    assert!(h.state().ui.maths.colour_safe_pens);
+    let o = overlay(&mut h);
+    assert!(o.colour_safe());
+    assert_eq!(o.pen_colour, SAFE_PEN_COLOURS[2].1, "green became bluish green");
+    assert_eq!(o.highlight_colour, highlight_colour(SAFE_HIGHLIGHT_COLOURS[0].1));
+
+    h.state_mut().run("show.teacherColourSafe", json!({})).unwrap();
+    h.run_steps(2);
+    let o = overlay(&mut h);
+    assert!(!o.colour_safe());
+    assert_eq!(o.pen_colour, PEN_COLOURS[2].1, "and back");
+    assert_eq!(o.highlight_colour, highlight_colour(HIGHLIGHT_COLOURS[0].1));
+}
+
+/// The switch beside the colours in Teacher Mode changes the same setting, so it is remembered.
+#[test]
+fn the_colour_safe_switch_in_teacher_mode_changes_the_setting() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).palette_open = true;
+    overlay(&mut h).press_colour_safe_for_test();
+    h.run_steps(3);
+    assert!(h.state().ui.maths.colour_safe_pens);
+    assert!(overlay(&mut h).colour_safe());
+}
+
+/// The colour-blind-safe pens really are further apart for red-green colour-blind pupils than
+/// the usual red, blue and green.
+#[test]
+fn colour_safe_pens_stay_apart_for_red_green_colour_blindness() {
+    use crate::maths::teacher_overlay::{PEN_COLOURS, SAFE_PEN_COLOURS};
+    use deckcraft_model::colour_vision::{Vision, closest};
+    let rgb = |c: egui::Color32| deckcraft_color::Rgba::rgb(c.r(), c.g(), c.b());
+    let usual: Vec<_> = PEN_COLOURS.iter().take(3).map(|(_, c)| rgb(*c)).collect();
+    let safe: Vec<_> = SAFE_PEN_COLOURS.iter().take(3).map(|(_, c)| rgb(*c)).collect();
+    // Green-blind (deuteranopia, the commonest): red and green nearly meet; the safe pens do not.
+    let (d_safe, d_usual) = (closest(&safe, Vision::Deutan), closest(&usual, Vision::Deutan));
+    assert!(d_safe > 2.0 * d_usual, "deutan: {d_safe:.1} vs {d_usual:.1}");
+    // Red-blind: the usual pens hold up better, and the safe ones are still further apart.
+    let (p_safe, p_usual) = (closest(&safe, Vision::Protan), closest(&usual, Vision::Protan));
+    assert!(p_safe > p_usual && p_safe >= 30.0, "protan: {p_safe:.1} vs {p_usual:.1}");
+}
+
+/// Both settings are saved with the rest of the maths settings, off on a fresh install.
+#[test]
+fn projector_and_colour_safe_settings_are_saved() {
+    let fresh: crate::maths::app::MathsUi = serde_json::from_value(json!({})).unwrap();
+    assert!(!fresh.projector_contrast && !fresh.colour_safe_pens);
+    let on = crate::maths::app::MathsUi { projector_contrast: true, colour_safe_pens: true, ..Default::default() };
+    let v = serde_json::to_value(&on).unwrap();
+    assert_eq!((v["projectorContrast"].as_bool(), v["colourSafePens"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(serde_json::from_value::<crate::maths::app::MathsUi>(v).unwrap(), on);
+}

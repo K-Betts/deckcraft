@@ -11,6 +11,7 @@ use crate::maths::teacher_overlay::{Action, TidyReady};
 pub(super) fn pointer(app: &SlideApp, show: &mut Show, pointer: Option<Pos2>) -> (bool, bool) {
     if let Some(t) = show.teacher.as_mut() {
         t.keep_on_advance = app.ui.maths.keep_annotations_on_advance;
+        t.set_colour_safe(app.ui.maths.colour_safe_pens);
     }
     let blocks = show.teacher.as_ref().is_some_and(|t| t.wants_pointer(pointer));
     let wheel = show.teacher.as_ref().is_some_and(|t| t.owns_wheel());
@@ -46,6 +47,12 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
                 }
                 Action::Exit => *keep = false,
                 Action::TrainHandwriting => app.set_handwriting_training(true),
+                Action::ColourSafe(on) => {
+                    let _ = app.run("show.teacherColourSafe", serde_json::json!({"on": on}));
+                    if let Some(t) = show.teacher.as_mut() {
+                        t.set_colour_safe(on);
+                    }
+                }
                 Action::TidyWriting => {
                     if let Some(t) = show.teacher.as_mut() {
                         t.tidy_writing(ui.ctx(), app.maths.handwriting.profile(), now);

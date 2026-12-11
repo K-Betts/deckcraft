@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             browse_theme
         ),
-        cmd!(query "design.themes", "Theme Gallery", [], None, "{} → themes, colour schemes, font schemes and effect schemes", always, themes),
+        cmd!(query "design.themes", "Theme Gallery", [], None, "{} → themes, colour schemes (colourSafeSchemes: the colour-blind-safe ones), font schemes and effect schemes", always, themes),
         cmd!(
             "design.colors",
             "Colors",
@@ -300,6 +300,7 @@ fn themes(_s: &mut Session, _p: &Value) -> Result<Value> {
     Ok(json!({
         "themes": builtin_themes().iter().map(|t| json!({"name": t.name, "major": t.fonts.major.latin, "minor": t.fonts.minor.latin, "colors": t.colors.colors.iter().map(|c| format!("#{}", c.hex())).collect::<Vec<_>>()})).collect::<Vec<_>>(),
         "colorSchemes": builtin_color_schemes().iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
+        "colourSafeSchemes": deckcraft_model::theme::colour_safe_color_schemes().iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
         "fontSchemes": builtin_font_schemes().iter().map(|f| json!({"name": f.name, "major": f.major.latin, "minor": f.minor.latin})).collect::<Vec<_>>(),
         "effectSchemes": builtin_format_schemes().iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
     }))
