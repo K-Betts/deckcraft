@@ -126,7 +126,7 @@ fn picture_data() -> String {
 }
 
 /// As in PowerPoint, a picture's Lock aspect ratio starts ticked and a shape's starts clear;
-/// with it ticked, typing a height keeps the picture's proportions.
+/// with it ticked, typing a height keeps the picture's proportions, and unticking is saved.
 #[test]
 fn lock_aspect_ratio_starts_ticked_for_pictures() -> TestResult {
     let h = rectangle_pane("size", Unit::Inches)?;
@@ -148,9 +148,18 @@ fn lock_aspect_ratio_starts_ticked_for_pictures() -> TestResult {
     type_into(&mut h, "Height", &format!("{}", before.h / 72.0 * 2.0));
     let after = xfrm(&h)?;
     assert!((after.w / after.h - before.w / before.h).abs() < 1e-6, "{before:?} -> {after:?}");
-    // Unticking is remembered for that picture.
+    // Unticking is saved on the picture (and so in the file), as one undo step.
     h.get_by_role_and_label(Role::CheckBox, "Lock aspect ratio").click();
     h.run_steps(3);
     assert_eq!(h.get_by_role_and_label(Role::CheckBox, "Lock aspect ratio").accesskit_node().toggled(), Some(Toggled::False));
+    let saved = |h: &Harness<'_, SlideApp>| -> TestResult<Option<bool>> {
+        let st = h.state().session.active().ok_or("no document")?;
+        Ok(st.selected_shapes().first().ok_or("no shape")?.lock_aspect)
+    };
+    assert_eq!(saved(&h)?, Some(false));
+    h.state_mut().run("edit.undo", json!({}))?;
+    h.run_steps(3);
+    assert_eq!(saved(&h)?, None);
+    assert_eq!(h.get_by_role_and_label(Role::CheckBox, "Lock aspect ratio").accesskit_node().toggled(), Some(Toggled::True));
     Ok(())
 }

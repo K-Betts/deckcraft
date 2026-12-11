@@ -128,16 +128,16 @@ fn apply_size(x: &mut deckcraft_geom::Xfrm, spec: SizeSpec) {
 pub(super) fn size_position(s: &mut Session, p: &Value) -> Result<Value> {
     let spec = size_spec(p)?;
     if !spec.any() {
-        let (x, y, w, h, rot) = {
+        let (x, y, w, h, rot, lock) = {
             let st = s.doc()?;
             let id = targets(s, p)?.first().copied().ok_or_else(|| bad(SIZE_POS, "nothing selected"))?;
             let sh = st.shape(id).ok_or_else(|| bad(SIZE_POS, "no such shape"))?;
             let x = xfrm_of(&st.doc, &st.selection, sh);
-            (x.x, x.y, x.w, x.h, x.rot)
+            (x.x, x.y, x.w, x.h, x.rot, sh.keeps_aspect())
         };
         s.ui_requests.push(crate::UiRequest::Dialog {
             id: "sizePosition".into(),
-            params: json!({"x": x, "y": y, "w": w, "h": h, "rot": rot, "scaleW": 100.0, "scaleH": 100.0, "lockAspect": false}),
+            params: json!({"x": x, "y": y, "w": w, "h": h, "rot": rot, "scaleW": 100.0, "scaleH": 100.0, "lockAspect": lock}),
         });
         return Ok(Value::Null);
     }

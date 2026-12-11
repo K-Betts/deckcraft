@@ -151,10 +151,17 @@ fn base(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, nv: Option<&El>) -> Shape {
             match e.local() {
                 "cNvSpPr" => {
                     s.text_box = e.bool("txBox").unwrap_or(false);
-                    s.locked = e.child("spLocks").is_some_and(is_locked);
+                    let l = e.child("spLocks");
+                    s.locked = l.is_some_and(is_locked);
+                    s.lock_aspect = l.and_then(|l| l.bool("noChangeAspect")).filter(|on| *on);
                 }
                 "cNvPicPr" | "cNvGrpSpPr" | "cNvCxnSpPr" | "cNvGraphicFramePr" => {
-                    s.locked = e.elements().find(|l| l.local().ends_with("Locks")).is_some_and(is_locked);
+                    let l = e.elements().find(|l| l.local().ends_with("Locks"));
+                    s.locked = l.is_some_and(is_locked);
+                    let aspect = l.and_then(|l| l.bool("noChangeAspect")).unwrap_or(false);
+                    // A picture's Lock aspect ratio is on by default, so a picture without it is
+                    // one the user unticked; for other kinds only an explicit lock is kept.
+                    s.lock_aspect = if e.local() == "cNvPicPr" { Some(aspect) } else { aspect.then_some(true) };
                 }
                 "nvPr" => {
                     if let Some(ph) = e.child("ph") {

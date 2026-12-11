@@ -209,3 +209,68 @@ fn empty_locks_element_is_unlocked() {
     let q = deckcraft_pptx::import(&rezip(&es)).expect("import");
     assert!(!find(&q.slides[0], "A").locked);
 }
+
+/// Lock aspect ratio (Format Shape > Size) is saved as `noChangeAspect`: on for a shape the user
+/// ticked, off for a picture the user unticked, and both read back.
+#[test]
+fn lock_aspect_ratio_round_trips() {
+    let mut p = defaults::new_presentation(None);
+    let img = p.add_media("image1.png", "image/png", png()).expect("media");
+    let mut rect = shape(&mut p, "Rect", 0.0);
+    rect.lock_aspect = Some(true);
+    let plain = shape(&mut p, "Plain", 100.0);
+    let mut pic = shape(&mut p, "Pic", 200.0);
+    pic.kind = ShapeKind::Picture { fill: PictureFill { media: img, ..Default::default() } };
+    pic.lock_aspect = Some(false);
+    let mut pic2 = shape(&mut p, "Pic2", 300.0);
+    pic2.kind = ShapeKind::Picture { fill: PictureFill { media: img, ..Default::default() } };
+    let mut cx = shape(&mut p, "Conn", 400.0);
+    cx.kind = ShapeKind::Connector { start: None, end: None };
+    cx.geom = deckcraft_model::Geom::preset("straightConnector1");
+    cx.lock_aspect = Some(true);
+    if let Some(s) = p.slides.first_mut() {
+        std::sync::Arc::make_mut(s).shapes = vec![rect, plain, pic, pic2, cx];
+    }
+    let bytes = deckcraft_pptx::export(&p).expect("export");
+    let xml = slide1_xml(&bytes);
+    assert!(nv_of(&xml, "Rect").contains(r#"<a:spLocks noChangeAspect="1"/>"#), "{}", nv_of(&xml, "Rect"));
+    assert!(!nv_of(&xml, "Plain").contains("Locks"), "{}", nv_of(&xml, "Plain"));
+    assert!(nv_of(&xml, "Pic").contains("<p:cNvPicPr") && !nv_of(&xml, "Pic").contains("noChangeAspect"), "{}", nv_of(&xml, "Pic"));
+    assert!(nv_of(&xml, "Pic2").contains(r#"<a:picLocks noChangeAspect="1"/>"#), "{}", nv_of(&xml, "Pic2"));
+    assert!(nv_of(&xml, "Conn").contains(r#"<a:cxnSpLocks noChangeAspect="1"/>"#), "{}", nv_of(&xml, "Conn"));
+    let q = deckcraft_pptx::import(&bytes).expect("import");
+    let s = &q.slides[0];
+    for (name, keeps) in [("Rect", true), ("Plain", false), ("Pic", false), ("Pic2", true), ("Conn", true)] {
+        assert_eq!(find(s, name).keeps_aspect(), keeps, "{name}");
+        assert!(!find(s, name).locked, "{name}: Lock aspect ratio isn't Lock");
+    }
+    // A second save writes the same locks.
+    assert_eq!(slide1_xml(&deckcraft_pptx::export(&q).expect("export again")), xml);
+}
+
+/// PowerPoint's own `noChangeAspect` on a shape, and a picture without it, read as written.
+#[test]
+fn lock_aspect_ratio_is_read_from_powerpoints_xml() {
+    let mut p = defaults::new_presentation(None);
+    let img = p.add_media("image1.png", "image/png", png()).expect("media");
+    let a = shape(&mut p, "A", 0.0);
+    let mut pic = shape(&mut p, "Pic", 100.0);
+    pic.kind = ShapeKind::Picture { fill: PictureFill { media: img, ..Default::default() } };
+    if let Some(s) = p.slides.first_mut() {
+        std::sync::Arc::make_mut(s).shapes = vec![a, pic];
+    }
+    let mut es = entries(&deckcraft_pptx::export(&p).expect("export"));
+    let slide = es.iter_mut().find(|(n, _)| n == "ppt/slides/slide1.xml").expect("slide1");
+    let xml = String::from_utf8(slide.1.clone()).expect("utf8");
+    assert_eq!(xml.matches(r#"<a:picLocks noChangeAspect="1"/>"#).count(), 1, "{xml}");
+    let xml = xml.replace(r#"<a:picLocks noChangeAspect="1"/>"#, "<a:picLocks/>");
+    let i = xml.find(r#"name="A""#).expect("A");
+    let j = i + xml[i..].find("<p:cNvSpPr/>").expect("cNvSpPr");
+    let xml = format!(r#"{}<p:cNvSpPr><a:spLocks noChangeAspect="1"/></p:cNvSpPr>{}"#, &xml[..j], &xml[j + "<p:cNvSpPr/>".len()..]);
+    slide.1 = xml.into_bytes();
+    let q = deckcraft_pptx::import(&rezip(&es)).expect("import");
+    let s = &q.slides[0];
+    assert!(find(s, "A").keeps_aspect());
+    assert!(!find(s, "A").locked);
+    assert!(!find(s, "Pic").keeps_aspect());
+}

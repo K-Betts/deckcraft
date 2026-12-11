@@ -19,6 +19,9 @@ mod freeform;
 mod picture;
 mod size;
 
+#[cfg(test)]
+mod lock_aspect_tests;
+
 pub(crate) use appearance::gradient_param;
 pub use appearance::quick_style_for;
 use appearance::{adjust, change, effects, fill, line, picture_props, quick_style, smooth_corners};
@@ -156,6 +159,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{locked?: bool (default: toggle), ids?} (a group locks or unlocks with everything in it)",
             has_selection,
             lock
+        ),
+        cmd!(
+            "shape.lockAspect",
+            "Lock aspect ratio",
+            ["Shape Format", "Size"],
+            None,
+            "{locked?: bool (default: toggle), ids?} (saved with the shape; corner handles then keep its proportions)",
+            has_selection,
+            lock_aspect
         ),
         cmd!("shape.setDefault", "Set as Default Shape", [], None, "{}", has_selection, set_default),
         cmd!(
@@ -472,6 +484,16 @@ fn lock(s: &mut Session, p: &Value) -> Result<Value> {
     edit_shapes(s, p, "shape.lock", |sh| {
         let to = v.unwrap_or(!sh.locked);
         set_locked(sh, to, 0);
+        Ok(())
+    })
+}
+
+/// Lock aspect ratio (Format Shape > Size), saved with the shape as PowerPoint's `noChangeAspect`.
+fn lock_aspect(s: &mut Session, p: &Value) -> Result<Value> {
+    let v = bool_param(p, "locked");
+    edit_shapes(s, p, "shape.lockAspect", |sh| {
+        let to = v.unwrap_or(!sh.keeps_aspect());
+        sh.lock_aspect = Some(to);
         Ok(())
     })
 }
