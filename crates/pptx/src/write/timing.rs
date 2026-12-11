@@ -1,7 +1,7 @@
 //! Transitions and the animation timing tree.
 
 use deckcraft_model::anim::{AnimClass, AnimStart, Animation, BuildRole, TextBuild, Transition, build_filled, paragraph_build_roles};
-use deckcraft_model::{Shape, ShapeId, ShapeKind};
+use deckcraft_model::{MediaClip, Shape, ShapeId, ShapeKind, walk};
 
 use super::shapes::IdMap;
 use super::{Exp, Out};
@@ -592,6 +592,52 @@ fn shape_index<'a>(shapes: &'a [Shape], depth: usize, out: &mut std::collections
     }
 }
 
+/// Whether a clip has playback options PowerPoint keeps in the timing tree rather than on the picture.
+fn media_needs_timing(clip: &MediaClip) -> bool {
+    clip.autoplay
+        || (clip.volume - 1.0).abs() > 1e-6
+        || clip.hide_while_not_playing
+        || clip.loop_play
+        || clip.rewind
+        || clip.play_across_slides
+        || (clip.video && clip.full_screen)
+}
+
+/// A clip's playback options as PowerPoint writes them: `p:video`/`p:audio` > `p:cMediaNode`.
+/// Volume and mute, Hide While Not Playing (`showWhenStopped="0"`), Play Across Slides (`numSld`),
+/// Rewind after Playing (`fill="remove"`), Loop until Stopped (`repeatCount`), Start Automatically
+/// (a start delay of 0 instead of `indefinite`) and Play Full Screen (`fullScrn`, video only).
+fn media_node(w: &mut W, ids: &mut Ids, spid: u32, clip: &MediaClip) {
+    let tag = if clip.video { "p:video" } else { "p:audio" };
+    w.open(tag, A::new().t("fullScrn", clip.video && clip.full_screen));
+    let volume = if clip.volume.is_finite() { clip.volume.clamp(0.0, 1.0) } else { 1.0 };
+    w.open(
+        "p:cMediaNode",
+        A::new()
+            .a("vol", (volume * 100_000.0).round() as u32)
+            .t("mute", volume <= 1e-6)
+            .o("numSld", clip.play_across_slides.then_some(999))
+            .o("showWhenStopped", clip.hide_while_not_playing.then_some(0)),
+    );
+    w.open(
+        "p:cTn",
+        A::new()
+            .a("id", ids.next())
+            .o("repeatCount", clip.loop_play.then_some("indefinite"))
+            .a("fill", if clip.rewind { "remove" } else { "hold" })
+            .a("display", 0),
+    );
+    w.open0("p:stCondLst");
+    w.empty("p:cond", A::new().a("delay", if clip.autoplay { "0" } else { "indefinite" }));
+    w.close("p:stCondLst");
+    w.close("p:cTn");
+    w.open0("p:tgtEl");
+    w.empty("p:spTgt", A::new().a("spid", spid));
+    w.close("p:tgtEl");
+    w.close("p:cMediaNode");
+    w.close(tag);
+}
+
 /// Write `p:timing` for a slide's animations.
 pub fn timing(w: &mut W, x: &mut Exp, anims: &[Animation], shapes: &[Shape], idmap: &IdMap) {
     let mut grp_count: std::collections::HashMap<u32, u32> = Default::default();
@@ -686,7 +732,17 @@ pub fn timing(w: &mut W, x: &mut Exp, anims: &[Animation], shapes: &[Shape], idm
             None => main.extend(effs),
         }
     }
-    if main.is_empty() && triggered.is_empty() {
+    let mut media: Vec<(u32, &MediaClip)> = vec![];
+    walk(shapes, &mut |s, _| {
+        if let ShapeKind::Media(clip) = &s.kind
+            && media_needs_timing(clip)
+            && media.len() < 10_000
+            && let Some(spid) = idmap.get(s.id)
+        {
+            media.push((spid, clip));
+        }
+    });
+    if main.is_empty() && triggered.is_empty() && media.is_empty() {
         return;
     }
     let mut ids = Ids(0);
@@ -756,6 +812,9 @@ pub fn timing(w: &mut W, x: &mut Exp, anims: &[Animation], shapes: &[Shape], idm
         trig_cond(w);
         w.close("p:nextCondLst");
         w.close("p:seq");
+    }
+    for (spid, clip) in media {
+        media_node(w, &mut ids, spid, clip);
     }
     w.close("p:childTnLst");
     w.close("p:cTn");
