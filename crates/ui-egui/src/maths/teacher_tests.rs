@@ -1395,3 +1395,64 @@ fn small_letters_are_typed_no_taller_than_they_were_written() {
     let area = overlay(&mut h).texts[0].area;
     assert!(area.height() <= 1.2 * written.height(), "typed {} against {}", area.height(), written.height());
 }
+
+fn short_board() -> egui_kittest::Harness<'static, SlideApp> {
+    // A 1080p board at 2x: 960 by 540 points, as a big classroom TV is usually run.
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({})).unwrap();
+    s.execute("slide.go", &json!({"index": 0})).unwrap();
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(960.0, 540.0)).with_step_dt(1.0 / 60.0),
+        |app| app.ui.presenter_view = false,
+    );
+    h.run_steps(2);
+    h.state_mut().run("app.pack", json!({"id": "maths", "on": true})).unwrap();
+    teacher(&mut h);
+    overlay(&mut h).pinned = true;
+    overlay(&mut h).open_palette();
+    overlay(&mut h).maths_tools_panel.toggle();
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn every_maths_tool_is_offered_to_begin_with_as_on_the_mac() {
+    let h = short_board();
+    for tool in crate::maths::maths_tools::MathsTool::ALL {
+        assert_eq!(h.query_all_by_label(tool.label()).count(), 1, "{} has a tile", tool.label());
+    }
+}
+
+#[test]
+fn choosing_tools_on_a_short_board_stays_on_screen_and_clear_of_the_toolbar_tab() {
+    let mut h = short_board();
+    h.get_by_label("Choose tools").click();
+    h.run_steps(5);
+    let r = overlay(&mut h).maths_tools_panel.chooser_rect().expect("the chooser is out");
+    assert!(r.min.y >= 0.0 && r.max.y <= 540.0, "the chooser runs off the screen: {r:?}");
+    assert!(r.width() < 480.0, "the chooser is a card, not a sheet across the screen: {r:?}");
+    let tab = h.ctx.memory(|m| m.area_rect(egui::Id::unique("teacher_palette_tab"))).expect("the tab");
+    assert!(!r.intersects(tab), "the chooser covers the tab that puts the toolbar away: {r:?} over {tab:?}");
+    // Its close button still works once it is expanded.
+    h.get_by_label("Close the maths tools").click();
+    h.run_steps(3);
+    assert!(!overlay(&mut h).maths_tools_panel.open);
+}
+
+#[test]
+fn a_tap_on_the_board_puts_the_maths_tools_away_and_does_nothing_else() {
+    let mut h = short_board();
+    overlay(&mut h).set_tool(Tool::Pen);
+    overlay(&mut h).maths_tools_panel.open = true;
+    h.run_steps(3);
+    let page = slide(&h);
+    click(&mut h, pos2(800.0, 400.0));
+    assert!(!overlay(&mut h).maths_tools_panel.open, "the tap put the chooser away");
+    assert!(overlay(&mut h).strokes.is_empty(), "and left no dot of ink");
+    assert_eq!(slide(&h), page);
+    // The next tap writes as usual.
+    click(&mut h, pos2(800.0, 400.0));
+    assert_eq!(overlay(&mut h).strokes.len(), 1);
+}

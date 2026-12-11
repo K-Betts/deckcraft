@@ -201,3 +201,15 @@ fn unreadable_stored_ink_is_no_ink() {
     teacher_on(&mut h);
     assert!(overlay(&mut h).strokes.is_empty());
 }
+
+#[test]
+fn ink_saved_before_the_thinner_pens_keeps_its_width_as_a_share_of_the_slide() {
+    // A stroke saved at the old medium width (0.62% of the slide's height) is shown at that share
+    // on any screen: thinner pens change new ink only.
+    let mut o = TeacherOverlay::default();
+    o.start_on_slide(0);
+    o.load_stored(0, r#"{"v":1,"strokes":[{"p":[[0.1,0.1],[0.5,0.5]],"c":[230,40,40,255],"w":0.0062}]}"#);
+    o.set_slide_rect(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(3840.0, 2160.0)));
+    let w = o.strokes[0].width;
+    assert!((w - 0.0062 * 2160.0).abs() < 0.01, "the old stroke is {w} points wide on a 2160-point slide");
+}
