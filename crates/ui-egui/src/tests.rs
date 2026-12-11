@@ -409,7 +409,9 @@ fn ctrl_equal_in_the_file_view_does_not_format_the_hidden_slide() {
 }
 
 /// #268: Ctrl+Backspace, Ctrl+Delete, Ctrl+arrows and Ctrl+Shift+arrows in text, through real
-/// egui key events (Windows keys).
+/// egui key events (Windows keys). The text editor reads its key table from the shell's OS, not
+/// from `Session::mac_keys`, so the test runs the shell as Windows on every machine: on a Mac,
+/// Cmd+Left goes to the line's start instead (`option_word_keys_edit_text_on_a_mac`).
 #[test]
 fn ctrl_word_keys_edit_text() {
     use egui::{Key, Modifiers};
@@ -417,6 +419,7 @@ fn ctrl_word_keys_edit_text() {
     session.mac_keys = false;
     session.prefs.autocorrect = false;
     let mut harness = crate::test_harness::harness(session, Services::default());
+    craft::ui::testing::windows::set_os(&harness.ctx, craft::host::target::Os::Windows);
     harness.run_steps(2);
     let title = harness.state().session.active().unwrap().doc.slides[0].shapes[0].id.0;
     harness.state_mut().session.execute("text.edit", &json!({"id": title})).unwrap();
@@ -483,6 +486,69 @@ fn ctrl_word_keys_edit_text() {
     harness.key_press_modifiers(ctrl, Key::OpenBracket);
     harness.run_steps(1);
     assert!(size(&mut harness).unwrap_or(f64::MAX) < after, "Ctrl+[ shrinks");
+}
+
+/// #268 on a Mac, as PowerPoint for Mac: Option+arrows move by word, Option+Backspace and
+/// Option+Delete delete by word, Option+Shift+arrows select by word and Cmd+Left/Right go to the
+/// line's ends, through real egui key events with the shell running as macOS on every machine.
+#[test]
+fn option_word_keys_edit_text_on_a_mac() {
+    use egui::{Key, Modifiers};
+    let mut session = Session::with_new();
+    session.mac_keys = true;
+    session.prefs.autocorrect = false;
+    let mut harness = crate::test_harness::harness(session, Services::default());
+    craft::ui::testing::windows::set_os(&harness.ctx, craft::host::target::Os::Mac);
+    harness.run_steps(2);
+    let title = harness.state().session.active().unwrap().doc.slides[0].shapes[0].id.0;
+    harness.state_mut().session.execute("text.edit", &json!({"id": title})).unwrap();
+    harness.event(egui::Event::Text("Hello, world.  Foo bar".into()));
+    harness.run_steps(1);
+    assert_eq!(title_text(harness.state()), "Hello, world.  Foo bar");
+    let caret = |h: &egui_kittest::Harness<'_, SlideApp>| h.state().session.active().unwrap().selection.text.clone().unwrap();
+    let option = Modifiers::ALT;
+    let option_shift = Modifiers::ALT | Modifiers::SHIFT;
+    let cmd = Modifiers::MAC_CMD | Modifiers::COMMAND;
+
+    // Option+Left stops at every word and punctuation run, as Ctrl+Left does on Windows.
+    let mut stops = vec![];
+    for _ in 0..6 {
+        harness.key_press_modifiers(option, Key::ArrowLeft);
+        harness.run_steps(1);
+        stops.push(caret(&harness).caret.1);
+    }
+    assert_eq!(stops, vec![19, 15, 12, 7, 5, 0]);
+    harness.key_press_modifiers(option, Key::ArrowRight);
+    harness.run_steps(1);
+    assert_eq!(caret(&harness).caret, (0, 5));
+
+    // Cmd+Right and Cmd+Left go to the line's ends, not by word.
+    harness.key_press_modifiers(cmd, Key::ArrowRight);
+    harness.run_steps(1);
+    assert_eq!(caret(&harness).caret, (0, 22));
+    harness.key_press_modifiers(cmd, Key::ArrowLeft);
+    harness.run_steps(1);
+    assert_eq!(caret(&harness).caret, (0, 0));
+    harness.key_press_modifiers(option, Key::ArrowRight);
+    harness.run_steps(1);
+    assert_eq!(caret(&harness).caret, (0, 5));
+
+    // Option+Shift+Right selects to the next stops.
+    harness.key_press_modifiers(option_shift, Key::ArrowRight);
+    harness.key_press_modifiers(option_shift, Key::ArrowRight);
+    harness.run_steps(1);
+    let t = caret(&harness);
+    assert_eq!((t.anchor, t.caret), ((0, 5), (0, 12)));
+
+    // Option+Delete (Fn+Option+Backspace on a laptop) deletes the next word from the selection's
+    // start; Option+Backspace the one before the caret.
+    harness.key_press_modifiers(option, Key::Delete);
+    harness.run_steps(1);
+    assert_eq!(title_text(harness.state()), "Helloworld.  Foo bar");
+    harness.key_press_modifiers(cmd, Key::ArrowRight);
+    harness.key_press_modifiers(option, Key::Backspace);
+    harness.run_steps(1);
+    assert_eq!(title_text(harness.state()), "Helloworld.  Foo ");
 }
 
 /// A browser's Copy Image puts the picture on the clipboard with text that only names it: the
