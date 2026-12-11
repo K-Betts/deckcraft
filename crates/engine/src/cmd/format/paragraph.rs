@@ -358,7 +358,19 @@ pub(super) fn anchor(s: &mut Session, p: &Value) -> Result<Value> {
         "bottom" | "b" => Anchor::Bottom,
         _ => Anchor::Top,
     };
-    format_body(s, &move |b| b.anchor = Some(a))
+    // `centered` is PowerPoint's Top/Middle/Bottom Centered (`anchorCtr`); left out, it keeps
+    // the shape's value so Home › Align Text only moves the text up or down.
+    let centered = match p.get("centered") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(on)) => Some(*on),
+        Some(_) => return Err(bad("format.anchor", "`centered` must be true or false")),
+    };
+    format_body(s, &move |b| {
+        b.anchor = Some(a);
+        if let Some(on) = centered {
+            b.anchor_ctr = Some(on);
+        }
+    })
 }
 
 pub(super) fn direction(s: &mut Session, p: &Value) -> Result<Value> {
