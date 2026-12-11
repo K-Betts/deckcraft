@@ -25,6 +25,9 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
             (Icon::NewSlide, "Practice Questions", "practice"),
             (Icon::NewSlide, "Exam Question", "examQuestion"),
             (Icon::OpenFolder, "Question Library", "examLibrary"),
+            // Drawn as ordinary shapes; with one selected, these open on its settings.
+            (Icon::Ruler, "Number Line", "numberLine"),
+            (Icon::Gridlines, "Coordinate Grid", "coordinateGrid"),
         ] {
             Button::command(CommandRef::with_params("app.dialog", json!({"id": id})))
                 .label(label)
