@@ -1,10 +1,11 @@
 //! The maths edition's dialogs (Get Ready, Choose a Skill, Manage Questions, Exam Question, the
-//! Question Library, its own Equation dialog, Update) and its additions to Preferences. Upstream's
+//! Question Library, its own Equation dialog, the Graph dialog, Update) and its additions to Preferences. Upstream's
 //! `dialogs.rs` asks here first: [`title`], [`body`] and the Preferences hooks.
 
 mod equation;
 pub(crate) mod exam_library;
 mod exam_question;
+pub(crate) mod function_graph;
 mod get_ready;
 pub(crate) mod insert_questions;
 mod practice;
@@ -81,6 +82,7 @@ pub(super) fn open(app: &mut SlideApp, id: &str, params: &Value) -> bool {
 fn title(id: &str) -> Option<&'static str> {
     Some(match id {
         "equation" => "Equation",
+        function_graph::ID => "Graph of a Function",
         "getReady" => "Get Ready Starter",
         "examQuestion" => "Exam Question",
         "examLibrary" => "Question Library",
@@ -122,6 +124,7 @@ pub(crate) fn show(app: &mut SlideApp, ctx: &egui::Context) {
 fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     match d.id.as_str() {
         "equation" => equation::equation_dialog(app, ui, d),
+        function_graph::ID => function_graph::dialog(app, ui, d),
         "getReady" => get_ready::get_ready_dialog(app, ui, d),
         "examQuestion" => exam_question::exam_question_dialog(app, ui, d),
         "examLibrary" => exam_library::dialog(app, ui, d),

@@ -13,7 +13,7 @@ use crate::SlideApp;
 use crate::icons::Icon;
 use crate::maths::packs;
 
-/// Insert: Get Ready Starter, Practice Questions, Exam Question, Question Library and Ask AI (Maths pack).
+/// Insert: Get Ready Starter, Practice Questions, Exam Question, Question Library, Questions, Graph and Ask AI (Maths pack).
 pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     if !app.pack_on(packs::MATHS) {
         return;
@@ -37,6 +37,12 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
         Button::command(CommandRef::with_params("app.dialog", json!({"id": crate::dialogs::maths::insert_questions::ID})))
             .label("Questions")
             .icon(Icon::NewSlide.id())
+            .arrangement(Arrangement::Stacked)
+            .show(ui);
+        // Graph of a function: type y = f(x), choose the axes; also opens on a selected graph.
+        Button::command(CommandRef::with_params("app.dialog", json!({"id": crate::dialogs::maths::function_graph::ID})))
+            .label("Graph")
+            .icon(Icon::Chart.id())
             .arrangement(Arrangement::Stacked)
             .show(ui);
         // Desktop only: the web version has no Ask AI.
