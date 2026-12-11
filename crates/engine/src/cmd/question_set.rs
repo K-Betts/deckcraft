@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Question Set",
             ["Insert", "Slides From"],
             None,
-            "{skill?: a skill key (see questions.skills), search?: what a teacher types (the best match is used when there is no skill), difficulty?: 1-4 (support, core, stretch, exam style; default core, or the skill's nearest level), count?: 4-12 (default 8), columns?: 0-3 (0 = choose), title?: text (default the shared instruction, else the skill's name), inline?: bool (default true: each answer right after its question, appearing one per click), answers?: bool (an answers slide after it; the answers are always in the notes), seed?: number, bank?: path, bankJson?: a question bank as JSON text, at?: index for the new slide, replace?: index of a slide to replace (turn it into this set)} → {index, count, questions: [text], answersIndex?}",
+            "{skill?: a skill key (see questions.skills), search?: what a teacher types (the best match is used when there is no skill), difficulty?: 1-4 (support, core, stretch, exam style; default core, or the skill's nearest level), count?: 4-12 (default 8), columns?: 0-3 (0 = choose), title?: text (default the shared instruction, else the skill's name), inline?: bool (default true: each answer on the line below its question, appearing one per click), answers?: bool (an answers slide after it; the answers are always in the notes), seed?: number, bank?: path, bankJson?: a question bank as JSON text, at?: index for the new slide, replace?: index of a slide to replace (turn it into this set)} → {index, count, questions: [text], answersIndex?}",
             has_doc,
             insert_set
         ),
@@ -132,7 +132,7 @@ pub struct SetState {
     /// An answers slide follows the set.
     #[serde(default)]
     pub answers: bool,
-    /// Each answer is on the slide right after its question, appearing on a click.
+    /// Each answer is on the slide below its question, appearing on a click.
     #[serde(default = "yes")]
     pub inline: bool,
     pub title: String,
@@ -923,20 +923,22 @@ impl Grid {
         size * 1.7
     }
 
-    /// The largest size at which every text fits its cell.
-    fn fit(&self, texts: &[&str]) -> f64 {
+    /// The largest size at which every question, with its answer (if any) on the line below,
+    /// fits its cell.
+    fn fit(&self, cells: &[(&str, Option<&str>)]) -> f64 {
         const SIZES: [f64; 12] = [32.0, 30.0, 28.0, 26.0, 24.0, 22.0, 20.0, 18.0, 16.0, 15.0, 14.0, 13.0];
+        let height = |t: &str, size: f64, width: f64| {
+            let len = crate::latex::plain(t).chars().count().max(1) as f64;
+            let per_line = (width / (size * 0.56)).max(1.0);
+            let lines = (len / per_line).ceil().max(1.0);
+            let stacked = t.contains("\\frac") || t.contains("\\sqrt") || t.contains("\\dfrac");
+            lines * size * 1.25 + if stacked { size * 1.1 } else { 0.0 }
+        };
         SIZES
             .into_iter()
             .find(|size| {
                 let width = self.cell_w - Grid::label(*size) - 14.0;
-                texts.iter().all(|t| {
-                    let len = crate::latex::plain(t).chars().count().max(1) as f64;
-                    let per_line = (width / (size * 0.56)).max(1.0);
-                    let lines = (len / per_line).ceil().max(1.0);
-                    let stacked = t.contains("\\frac") || t.contains("\\sqrt") || t.contains("\\dfrac");
-                    lines * size * 1.25 + if stacked { size * 1.1 } else { 0.0 } + 10.0 <= self.cell_h
-                })
+                cells.iter().all(|(q, a)| height(q, *size, width) + a.map_or(0.0, |a| height(a, *size, width)) + 10.0 <= self.cell_h)
             })
             .unwrap_or(12.0)
     }
@@ -1052,7 +1054,7 @@ fn notes(state: &SetState, questions: &[Question]) -> String {
 }
 
 /// One cell of a grid: the question (with its letter) and, when the answers are on the slide,
-/// its answer right after it.
+/// its answer on the line below.
 struct Cell<'a> {
     question: &'a str,
     answer: Option<String>,
@@ -1073,22 +1075,19 @@ fn edit_shape(s: &mut Session, index: usize, id: u64, f: impl FnOnce(&mut deckcr
     })
 }
 
-/// Sizes the question box at `q` to its text inside `cell` (wrapping only when it must), and
-/// puts the answer box `a` right after it on the same line. The slide at `index` is current.
+/// Sizes the question box at `q` to its text inside `cell` (wrapping only when it is wider than
+/// the cell), and puts the answer box `a` on the line below, lined up with the question's text
+/// rather than its letter. The slide at `index` is current.
 fn place(s: &mut Session, index: usize, q: u64, a: Option<u64>, cell: [f64; 4]) -> Result<()> {
     use deckcraft_model::ShapeId;
     let fit = |s: &mut Session, id: u64| super::text::fit_text_box(s, ShapeId(u32::try_from(id).unwrap_or(0)));
-    let answer_w = match a {
-        Some(a) => {
-            fit(s, a)?;
-            shape_xfrm(s, index, a).map(|x| x.w).unwrap_or(0.0) + 6.0
-        }
-        None => 0.0,
-    };
+    if let Some(a) = a {
+        fit(s, a)?;
+    }
     fit(s, q)?;
-    let room = (cell[2] - answer_w - 30.0).max(cell[2] * 0.5);
+    let room = cell[2];
     if shape_xfrm(s, index, q).is_some_and(|x| x.w > room) {
-        // Too long for one line beside its answer: wrap it in the room there is.
+        // Too long for one line: wrap it across the cell.
         edit_shape(s, index, q, |sh| {
             if let Some(x) = sh.xfrm.as_mut() {
                 x.w = room;
@@ -1099,25 +1098,23 @@ fn place(s: &mut Session, index: usize, q: u64, a: Option<u64>, cell: [f64; 4]) 
         })?;
         fit(s, q)?;
     }
-    // A statement ("x = 3") stands a little apart from its question; "= ½" follows on.
-    let gap = match a {
-        Some(a) => {
-            let st = s.doc()?;
-            let sh = st.doc.slides.get(index).and_then(|sl| sl.shapes.iter().find(|sh| u64::from(sh.id.0) == a));
-            let text = sh.and_then(|sh| sh.text.as_ref()).map(|t| t.paragraphs.iter().map(|p| p.text()).collect::<String>()).unwrap_or_default();
-            let size = sh.and_then(|sh| sh.text.as_ref()?.paragraphs.first()?.runs.first()?.props.size).unwrap_or(20.0);
-            if text.trim_start().starts_with('=') { 0.0 } else { size * 1.2 }
-        }
-        None => 0.0,
+    // The answer starts where the question's text does, past its hanging letter.
+    let hang = {
+        let st = s.doc()?;
+        let size = st
+            .doc
+            .slides
+            .get(index)
+            .and_then(|sl| sl.shapes.iter().find(|sh| u64::from(sh.id.0) == q))
+            .and_then(|sh| sh.text.as_ref()?.paragraphs.first()?.runs.first()?.props.size)
+            .unwrap_or(20.0);
+        Grid::label(size)
     };
     if let (Some(a), Some(qx)) = (a, shape_xfrm(s, index, q)) {
         edit_shape(s, index, a, |sh| {
             if let Some(x) = sh.xfrm.as_mut() {
-                // Level with the question's first line, just after its end.
-                let one_line = qx.h.min(x.h.max(1.0) * 1.8);
-                x.x = (qx.x + qx.w - 2.0 + gap).min(cell[0] + cell[2] - x.w).max(qx.x);
-                x.y = qx.y;
-                x.h = one_line.max(x.h);
+                x.x = (qx.x + hang).min(cell[0] + cell[2] - x.w).max(qx.x);
+                x.y = qx.y + qx.h;
             }
             if let Some(t) = sh.text.as_mut() {
                 t.body.autofit = Some(AutoFit::None);
@@ -1134,10 +1131,11 @@ fn slide_size(s: &Session) -> Result<(f64, f64)> {
 
 /// The grid of `cells` and the text size that fits them.
 fn layout(cells: &[Cell], columns: u8, w: f64, h: f64) -> (Grid, f64) {
-    let joined: Vec<String> = cells.iter().map(|c| format!("{} {}", c.question, c.answer.as_deref().unwrap_or(""))).collect();
-    let texts: Vec<&str> = joined.iter().map(String::as_str).collect();
+    // A question and its answer are on lines of their own, so the longer of the two sets the width.
+    let texts: Vec<&str> = cells.iter().flat_map(|c| std::iter::once(c.question).chain(c.answer.as_deref())).collect();
     let grid = Grid::new(cells.len(), columns, &texts, w, h);
-    let size = grid.fit(&texts);
+    let pairs: Vec<(&str, Option<&str>)> = cells.iter().map(|c| (c.question, c.answer.as_deref())).collect();
+    let size = grid.fit(&pairs);
     (grid, size)
 }
 
