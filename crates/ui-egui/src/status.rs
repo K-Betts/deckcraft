@@ -65,7 +65,9 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
     let language = if no_proof { words.language_unchecked.fill(&[("language", &language)]) } else { language };
     // On a phone the bar keeps only the slide number and the view buttons.
     let compact = crate::maths::app::is_compact(ui.ctx().content_rect().width());
-    let message = app.fresh_status().map(str::to_owned).filter(|_| !compact);
+    let message = app.shown_status().filter(|_| !compact);
+    // Only a transient message needs waking to expire; the standing notice stays.
+    let expiring = app.fresh_status().is_some();
     let update = crate::maths::update_ui::status_label(app);
     let mut open_language = false;
     let mut open_update = false;
@@ -91,7 +93,9 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
             }
             if let Some(message) = &message {
                 StatusMessage::new(message.clone()).tone(Tone::Accent).show(ui);
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                if expiring {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                }
             }
         });
     if open_language {
