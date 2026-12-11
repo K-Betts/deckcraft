@@ -67,15 +67,52 @@ impl MathsTool {
 }
 
 /// Preferences for the current local teacher account; never part of a presentation.
+///
+/// Every tool is on to begin with, on the Mac and in the browser alike, so the two offer the same
+/// tools; a teacher hides the ones they do not use under *Choose tools*.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(from = "StoredTools", into = "StoredTools")]
 pub struct MathsToolsSettings {
     pub enabled: BTreeSet<MathsTool>,
 }
 
 impl Default for MathsToolsSettings {
     fn default() -> Self {
-        Self { enabled: [MathsTool::Ruler, MathsTool::NumberLine].into_iter().collect() }
+        Self { enabled: MathsTool::ALL.into_iter().collect() }
+    }
+}
+
+/// What versions before [`TOOLS_VERSION`] started with: a list that was saved as soon as the app
+/// ran, whether or not the teacher ever chose it.
+const FIRST_DEFAULT: [MathsTool; 2] = [MathsTool::Ruler, MathsTool::NumberLine];
+/// Saved lists from this version on are the teacher's choice, kept as they are.
+const TOOLS_VERSION: u32 = 2;
+
+/// [`MathsToolsSettings`] as saved: the tool list and the version that wrote it.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredTools {
+    #[serde(default)]
+    v: u32,
+    #[serde(default)]
+    enabled: Option<BTreeSet<MathsTool>>,
+}
+
+impl From<StoredTools> for MathsToolsSettings {
+    fn from(s: StoredTools) -> Self {
+        match s.enabled {
+            // The old start-up list, saved before anyone chose: the browser kept it and so showed
+            // fewer tools than the Mac. It becomes today's start, every tool.
+            Some(e) if s.v < TOOLS_VERSION && e == FIRST_DEFAULT.into_iter().collect::<BTreeSet<_>>() => Self::default(),
+            Some(enabled) => Self { enabled },
+            None => Self::default(),
+        }
+    }
+}
+
+impl From<MathsToolsSettings> for StoredTools {
+    fn from(s: MathsToolsSettings) -> Self {
+        Self { v: TOOLS_VERSION, enabled: Some(s.enabled) }
     }
 }
 
@@ -698,10 +735,11 @@ impl MathsToolsPanel {
         let mut pick_close = false;
         let out =
             egui::Area::new(Id::unique("maths_tools_panel")).order(Order::Foreground).fixed_pos(pos).pivot(pivot).constrain(true).show(ctx, |ui| {
+                let width = TILES_PER_ROW as f32 * TILE_W + (TILES_PER_ROW as f32 - 1.0) * 8.0;
                 light_frame().show(ui, |ui| {
                     ui.visuals_mut().override_text_color = Some(Color32::from_rgb(0x14, 0x16, 0x1C));
                     ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-                    let width = TILES_PER_ROW as f32 * TILE_W + (TILES_PER_ROW as f32 - 1.0) * 8.0;
+                    ui.set_max_width(width);
                     let (head, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
                     ui.painter().text(
                         head.left_center(),
@@ -756,15 +794,22 @@ impl MathsToolsPanel {
                     }
                     ui.add_space(2.0);
                     egui::CollapsingHeader::new("Choose tools").default_open(false).show(ui, |ui| {
-                        for tool in MathsTool::ALL {
-                            let mut enabled = settings.is_enabled(tool);
-                            if ui.checkbox(&mut enabled, tool.label()).changed() {
-                                settings.set_enabled(tool, enabled);
-                                if !enabled {
-                                    self.close_tool(tool);
+                        // Three across, the width of the tiles: a list one tool to a line ran off
+                        // the bottom of a big board and hid the toolbar's tab.
+                        egui::Grid::new("maths_tools_choose").num_columns(TILES_PER_ROW).min_col_width(TILE_W - 8.0).show(ui, |ui| {
+                            for (i, tool) in MathsTool::ALL.into_iter().enumerate() {
+                                let mut enabled = settings.is_enabled(tool);
+                                if ui.checkbox(&mut enabled, tool.label()).changed() {
+                                    settings.set_enabled(tool, enabled);
+                                    if !enabled {
+                                        self.close_tool(tool);
+                                    }
+                                }
+                                if i % TILES_PER_ROW == TILES_PER_ROW - 1 {
+                                    ui.end_row();
                                 }
                             }
-                        }
+                        });
                     });
                 });
             });
@@ -1214,7 +1259,7 @@ mod tests {
 
     #[test]
     fn tool_toggles_change_enabled_state() {
-        let mut settings = MathsToolsSettings::default();
+        let mut settings = MathsToolsSettings { enabled: [MathsTool::Ruler, MathsTool::NumberLine].into_iter().collect() };
         assert!(settings.is_enabled(MathsTool::Ruler));
         assert!(settings.is_enabled(MathsTool::NumberLine));
         assert!(!settings.is_enabled(MathsTool::Compass));
@@ -1227,15 +1272,33 @@ mod tests {
 
     #[test]
     fn toggling_a_tool_changes_its_panel_button() {
-        let mut h = harness(MathsToolsPanel { open: true, ..Default::default() }, MathsToolsSettings::default());
+        let two = MathsToolsSettings { enabled: [MathsTool::Ruler, MathsTool::NumberLine].into_iter().collect() };
+        let mut h = harness(MathsToolsPanel { open: true, ..Default::default() }, two);
         h.run_steps(2);
         assert_eq!(h.query_all_by_label("Compass").count(), 0, "not chosen, so no tile");
         h.get_by_label("Choose tools").click();
-        h.run_steps(2);
+        // The section slides open and its grid measures itself first.
+        h.run_steps(10);
         h.get_by_label("Compass").click();
         h.run_steps(2);
         assert!(h.state().settings.is_enabled(MathsTool::Compass));
         assert_eq!(h.query_all_by_label("Compass").count(), 2, "the checkbox and its new tile");
+    }
+
+    #[test]
+    fn every_tool_starts_on_and_an_old_untouched_list_catches_up_but_a_choice_is_kept() {
+        let all = MathsToolsSettings::default();
+        assert!(MathsTool::ALL.iter().all(|t| all.is_enabled(*t)), "a new teacher sees every tool, on the Mac and the web");
+        let read = |t: &str| serde_json::from_str::<MathsToolsSettings>(t).unwrap();
+        // Saved by an older version the moment it started (a browser did this on its first visit).
+        assert_eq!(read(r#"{"enabled":["ruler","numberLine"]}"#), all);
+        assert_eq!(read("{}"), all);
+        // Chosen by the teacher: kept, whatever it is.
+        assert_eq!(read(r#"{"enabled":["ruler"]}"#).enabled.len(), 1);
+        assert_eq!(read(r#"{"enabled":["ruler","numberLine","calculator"]}"#).enabled.len(), 3);
+        let two = MathsToolsSettings { enabled: [MathsTool::Ruler, MathsTool::NumberLine].into_iter().collect() };
+        let saved = serde_json::to_string(&two).unwrap();
+        assert_eq!(read(&saved), two, "a list chosen in this version is never widened: {saved}");
     }
 
     #[test]
