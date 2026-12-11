@@ -3304,6 +3304,43 @@ fn pdf_options_take_paper_and_orientation() {
     assert!(cmd::file::pdf_options(&json!({"orientation": "sideways"}), 1).is_err());
 }
 
+/// File ▸ Print's Color/Grayscale choice and Frame Slides reach the PDF options: colour unless
+/// asked, frames on notes pages and handouts by default and on full-page slides only when ticked.
+#[test]
+fn pdf_options_take_color_and_frame() {
+    use deckcraft_pdf::ColorMode;
+    let o = cmd::file::pdf_options(&json!({}), 1).unwrap();
+    assert_eq!(o.color, ColorMode::Color);
+    assert!(!o.frame_slides, "an exported slide PDF has no frames");
+    for (p, want) in [(json!({"color": "grayscale"}), ColorMode::Grayscale), (json!({"color": "greyscale"}), ColorMode::Grayscale)] {
+        assert_eq!(cmd::file::pdf_options(&p, 1).unwrap().color, want);
+    }
+    assert!(cmd::file::pdf_options(&json!({"color": "sepia"}), 1).unwrap_err().to_string().contains("color or grayscale"));
+    assert!(cmd::file::pdf_options(&json!({"layout": "handouts", "perPage": 3}), 1).unwrap().frame_slides);
+    assert!(cmd::file::pdf_options(&json!({"layout": "notes"}), 1).unwrap().frame_slides);
+    assert!(!cmd::file::pdf_options(&json!({"layout": "handouts", "frame": false}), 1).unwrap().frame_slides);
+    assert!(cmd::file::pdf_options(&json!({"layout": "slides", "frame": true}), 1).unwrap().frame_slides);
+
+    // The whole Print request a teacher makes most: 3-per-page grayscale handouts on A4.
+    let dir = std::env::temp_dir().join(format!("deckcraft-print-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_new();
+    for _ in 0..3 {
+        s.execute("slide.new", &json!({})).unwrap();
+    }
+    let path = dir.join("handouts.pdf").to_string_lossy().to_string();
+    let r = s
+        .execute(
+            "file.export",
+            &json!({"path": path, "format": "pdf", "layout": "handouts", "perPage": 3, "color": "grayscale", "paper": "a4", "slides": "1-4"}),
+        )
+        .unwrap();
+    assert!(r["bytes"].as_u64().unwrap() > 1000);
+    assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+    assert!(s.execute("file.export", &json!({"path": path, "format": "pdf", "color": "sepia"})).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Handout `perPage` accepts only 1, 2, 3, 4, 6 and 9; anything else is an error, not a 9-up page.
 #[test]
 fn pdf_options_reject_unsupported_per_page() {

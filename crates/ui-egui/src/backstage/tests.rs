@@ -799,6 +799,15 @@ fn print_slides_follow_the_settings() {
     assert!((w - 841.89).abs() < 0.01 && (h - 595.28).abs() < 0.01);
     bs.print_layout = "slides";
     assert_eq!(print_page_size(&bs, &doc), (doc.slide_size.width as f32, doc.slide_size.height as f32), "slides print slide-shaped");
+    // Color by default; Grayscale and Frame Slides go to the PDF as chosen.
+    assert_eq!(print_params(&bs, &[1])["color"], "color");
+    bs.print_grayscale = true;
+    bs.print_frame = false;
+    assert_eq!(print_params(&bs, &[1])["color"], "grayscale");
+    assert_eq!(print_params(&bs, &[1])["frame"], false);
+    let o = deckcraft_engine::cmd::file::pdf_options(&print_params(&bs, &[1]), doc.slides.len()).unwrap();
+    assert_eq!(o.color, deckcraft_engine::cmd::file::ColorMode::Grayscale);
+    assert!(!o.frame_slides);
 }
 
 #[test]

@@ -7,8 +7,9 @@ use deckcraft_render::RenderOpts;
 use kurbo::Rect;
 
 use super::{
-    MAX_RASTER_PIXELS, PAPERS, PageLayout, PdfError, PdfOptions, Presentation, export, fill_clear, glyph_text_ranges, handout_boxes,
-    master_text_pieces, master_texts, notes_frames, notes_slide_box, opaque, paper_size, raster_scale, straight,
+    ColorMode, MAX_NOTE_LINES, MAX_RASTER_PIXELS, PAPERS, PageLayout, PdfError, PdfOptions, Presentation, export, fill_clear, glyph_text_ranges,
+    grayscale, handout_boxes, master_text_pieces, master_texts, note_line_spacing, notes_frames, notes_slide_box, opaque, paper_size, raster_scale,
+    straight,
 };
 use deckcraft_model::text::TextBody;
 
@@ -784,4 +785,100 @@ fn huge_paper_and_long_notes_export_in_bounded_work() {
     Arc::make_mut(&mut p.slides[0]).notes = TextBody::from_text(&"ab ".repeat(20_000));
     let bytes = export(&p, &opts(PageLayout::Notes)).expect("export");
     assert!(bytes.starts_with(b"%PDF-"));
+}
+
+/// Every image XObject's colour samples in an exported PDF (three per pixel, or one if stored grey).
+fn image_samples(bytes: &[u8]) -> Vec<Vec<u8>> {
+    use hayro_syntax::object::{Dict, Stream};
+    let pdf = hayro_syntax::Pdf::new(bytes.to_vec()).expect("pdf");
+    let mut out = Vec::new();
+    for page in pdf.pages().iter() {
+        let resources = page.raw().get::<Dict>(b"Resources").expect("resources");
+        let Some(xobjects) = resources.get::<Dict>(b"XObject") else { continue };
+        for key in xobjects.keys() {
+            out.push(xobjects.get::<Stream>(key).expect("stream").decoded().expect("decoded").into_owned());
+        }
+    }
+    out
+}
+
+/// Stroked paths (frames and ruled lines) drawn on page `index`.
+fn strokes(bytes: &[u8], index: usize) -> usize {
+    use hayro_syntax::content::ops::TypedInstruction;
+    let pdf = hayro_syntax::Pdf::new(bytes.to_vec()).expect("pdf");
+    let page = &pdf.pages()[index];
+    let mut n = 0;
+    let mut ops = page.typed_operations();
+    while let Some(op) = ops.next() {
+        if matches!(op, TypedInstruction::StrokePath(_) | TypedInstruction::CloseAndStrokePath(_)) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Print ▸ Grayscale: a red shape and the slide's text print as greys of the same brightness, so
+/// a black-and-white printer gets what View ▸ Grayscale showed; Color keeps the red.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn grayscale_prints_every_colour_as_its_grey() {
+    use deckcraft_model::{Shape, ShapeId, Xfrm};
+    let mut p = deck(2);
+    Arc::make_mut(&mut p.slides[0]).shapes.push(Shape {
+        id: ShapeId(9003),
+        xfrm: Some(Xfrm::new(20.0, 20.0, 400.0, 300.0)),
+        fill: Some(deckcraft_model::Fill::solid(deckcraft_model::ColorRef::rgb(deckcraft_model::Rgba::rgb(200, 30, 30)))),
+        ..Default::default()
+    });
+    let coloured = |samples: &[Vec<u8>]| samples.iter().any(|s| s.as_chunks::<3>().0.iter().any(|px| px[0] != px[1] || px[1] != px[2]));
+    for layout in [PageLayout::Slides, PageLayout::Notes, PageLayout::Handouts { per_page: 3 }] {
+        let colour = image_samples(&export(&p, &opts(layout)).expect("colour"));
+        assert!(coloured(&colour), "{layout:?}: Color keeps the red shape");
+        let grey = image_samples(&export(&p, &PdfOptions { color: ColorMode::Grayscale, ..opts(layout) }).expect("grey"));
+        assert!(!grey.is_empty());
+        assert!(!coloured(&grey), "{layout:?}: Grayscale leaves no coloured pixel");
+    }
+    // The red's grey is its brightness, not an average of the channels.
+    let mut px = [200, 30, 30, 255, 0, 0, 0, 0];
+    grayscale(&mut px);
+    assert_eq!(px, [81, 81, 81, 255, 0, 0, 0, 0]);
+}
+
+/// Frame Slides draws a hairline round each slide on every layout, full-page slides included
+/// (the Print preview always showed one), and nothing when it's off.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn frame_slides_frames_every_layout() {
+    let p = deck(4);
+    for (layout, per_page) in [(PageLayout::Slides, 1), (PageLayout::Notes, 1), (PageLayout::Handouts { per_page: 4 }, 4)] {
+        let plain = strokes(&export(&p, &opts(layout)).expect("plain"), 0);
+        let framed = strokes(&export(&p, &PdfOptions { frame_slides: true, ..opts(layout) }).expect("framed"), 0);
+        assert_eq!(framed, plain + per_page, "{layout:?}: one frame per slide on the page");
+    }
+    assert!(!PdfOptions::default().frame_slides, "a plain PDF has no frames");
+}
+
+/// 3-per-page handouts: ruled lines about 8 mm apart beside each slide, the last one level with
+/// the slide's bottom edge, one set per slide on the page.
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+fn three_per_page_note_lines_fill_the_slide_height() {
+    for paper in [(612.0, 792.0), paper_size("a4", false).expect("a4")] {
+        let b = handout_boxes(3, paper, 16.0 / 9.0)[0];
+        let (step, count) = note_line_spacing(b.height()).expect("lines");
+        assert!((19.0..=25.0).contains(&step), "{step} pt apart");
+        assert!((step * count as f64 - b.height()).abs() < 1e-6, "the last line meets the slide's bottom");
+        assert!(count >= 5, "{count} lines");
+    }
+    assert_eq!(note_line_spacing(10.0), None);
+    assert_eq!(note_line_spacing(f64::NAN), None);
+    assert_eq!(note_line_spacing(1.0e19).map(|l| l.1), Some(MAX_NOTE_LINES));
+    // One set of lines per slide: a full page of three and a last page with one.
+    let p = deck(4);
+    let bytes = export(&p, &opts(PageLayout::Handouts { per_page: 3 })).expect("export");
+    let lines = note_line_spacing(handout_boxes(3, (612.0, 792.0), 16.0 / 9.0)[0].height()).expect("lines").1;
+    assert_eq!(strokes(&bytes, 0), 3 * lines);
+    assert_eq!(strokes(&bytes, 1), lines);
+    let framed = export(&p, &PdfOptions { frame_slides: true, ..opts(PageLayout::Handouts { per_page: 3 }) }).expect("framed");
+    assert_eq!(strokes(&framed, 0), 3 * lines + 3);
 }
