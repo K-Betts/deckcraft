@@ -26,6 +26,7 @@ mod pattern;
 
 mod pathgrad;
 mod placed;
+mod projector;
 mod radar;
 mod ramp;
 mod table;
@@ -73,6 +74,7 @@ pub use geometry::{camera_turn, crop_dest, parse_path, shape_geometry};
 pub(crate) use geometry::{color, scale_of};
 use opts::SlideFields;
 pub use opts::{ParaState, RenderOpts, ShapeState};
+pub use projector::{projector_contrast, projector_rgb};
 pub use raster::{Image, MAX_SIDE, dpi_for_scale, image_dpi};
 #[cfg(test)]
 use renderer::RENDERER;

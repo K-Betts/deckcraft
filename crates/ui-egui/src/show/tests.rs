@@ -81,7 +81,7 @@ fn grouped_video_preserves_caption_and_sibling_pixels() {
     let skip = below_playing_video(&doc, 0, &[ShapeId(7001)]);
     assert!(skip.contains(&ShapeId(7000)) && skip.contains(&ShapeId(7001)), "lower sibling and video stay below the overlay");
     assert!(!skip.contains(&ShapeId(7003)) && !skip.contains(&ShapeId(7005)), "ancestors must retain their later descendants");
-    let overlay = super::render::render_overlay(&doc, 0, Timeline::default(), 0, 0.0, (200, 120), vec![], &skip, &[], 0, &[], &[]);
+    let overlay = super::render::render_overlay(&doc, 0, Timeline::default(), 0, 0.0, (200, 120), vec![], &skip, &[], 0, &[], &[], false);
     let pixel = |x, y| overlay.pixels[y * overlay.size[0] + x];
     assert_eq!(pixel(30, 30).a(), 0, "the lower sibling must not be redrawn over the video");
     let green = pixel(50, 50);
@@ -547,7 +547,7 @@ fn the_prefetched_frame_is_the_frame_shown_on_entry() {
     assert_eq!(show.frames.shown_slide(), Some(1));
     let got = show.frames.current_source(ctx).expect("the prefetched slide is shown");
     let got = &got.image;
-    let want = render_frame(&doc, 1, ShowState::timeline(&doc, 1), 0, 0.0, size, vec![], vec![], &[], 0, &[], &[], None);
+    let want = render_frame(&doc, 1, ShowState::timeline(&doc, 1), 0, 0.0, size, vec![], vec![], &[], 0, &[], &[], None, false);
     assert_eq!(got.size, want.size);
     assert_eq!(got.pixels, want.pixels);
 }
@@ -598,8 +598,8 @@ fn an_animation_frame_over_the_kept_backdrop_matches_a_full_render() {
     let tl = ShowState::timeline(&doc, 0);
     assert!(!tl.is_empty());
     // Half-way through the fade, the star half see-through over the glow.
-    let fast = render_frame(&doc, 0, tl.clone(), 0, 0.25, size, vec![], vec![], &[], 0, &[], &[], Some(&back));
-    let full = render_frame(&doc, 0, tl, 0, 0.25, size, vec![], vec![], &[], 0, &[], &[], None);
+    let fast = render_frame(&doc, 0, tl.clone(), 0, 0.25, size, vec![], vec![], &[], 0, &[], &[], Some(&back), false);
+    let full = render_frame(&doc, 0, tl, 0, 0.25, size, vec![], vec![], &[], 0, &[], &[], None, false);
     assert_eq!(fast.size, full.size);
     let worst =
         fast.pixels.iter().zip(&full.pixels).map(|(a, b)| a.to_array().iter().zip(b.to_array()).map(|(x, y)| x.abs_diff(y)).max().unwrap_or(0)).max();
@@ -1662,7 +1662,7 @@ fn the_next_preview_shows_the_shapes_that_build_in() {
         let (x, y) = ((200.0 / doc.slide_size.width * w as f64) as usize, (150.0 / doc.slide_size.height * h as f64) as usize);
         image.pixels[y * image.size[0] + x]
     };
-    let entry = super::render::prefetch_job(doc.clone(), 1, (w as u32, h as u32))(&craft::host::queue::Cancel::default());
+    let entry = super::render::prefetch_job(doc.clone(), 1, (w as u32, h as u32), false)(&craft::host::queue::Cancel::default());
     assert_eq!(inside(&entry), entry.pixels[0], "the slide enters without its shape");
     assert_ne!(inside(&preview), preview.pixels[0], "the preview shows the shape that builds in");
 }
@@ -1766,11 +1766,11 @@ fn audio_with_hide_during_show_stays_hidden_in_presentation_mode() {
     let show = harness.state_mut().show.as_mut().unwrap();
     let under = super::media::shapes_under_pointer(show, &doc, at, now).unwrap();
     assert!(!under.visible(id) && !under.visible(ShapeId(5001)), "hidden audio must not be visible in ordinary shape hit-testing");
-    let preview = super::render::preview_job(doc.clone(), 0, (480, 270))(&craft::host::queue::Cancel::default());
+    let preview = super::render::preview_job(doc.clone(), 0, (480, 270), false)(&craft::host::queue::Cancel::default());
     assert_eq!(preview.size, [480, 270]);
     let mut without_audio = (*doc).clone();
     std::sync::Arc::make_mut(&mut without_audio.slides[0]).shapes.retain(|shape| shape.id != id && shape.id != ShapeId(5002));
-    let no_audio_preview = super::render::preview_job(Arc::new(without_audio), 0, (480, 270))(&craft::host::queue::Cancel::default());
+    let no_audio_preview = super::render::preview_job(Arc::new(without_audio), 0, (480, 270), false)(&craft::host::queue::Cancel::default());
     assert_eq!(preview.pixels, no_audio_preview.pixels, "hidden audio must not paint the presenter preview");
 }
 
@@ -1944,4 +1944,57 @@ fn finishing_a_transition_holds_an_elapsed_after_timing_for_that_pass() {
     assert!(actions.is_empty(), "the pass that finished the fade queues no timed step: {actions:?}");
     assert!(show.queue_clock_actions(&doc, now + 0.25, &mut actions));
     assert!(!actions.is_empty(), "a later pass takes the elapsed After timing");
+}
+
+/// The corner pixel of the slide the show is drawing.
+fn shown_corner(h: &egui_kittest::Harness<'static, SlideApp>) -> [u8; 3] {
+    let show = h.state().show.as_ref().expect("a show is running");
+    let source = show.frames.current_source(&h.ctx).expect("a frame is shown");
+    let w = source.image.size[0];
+    let c = source.image.pixels[2 * w + 2];
+    [c.r(), c.g(), c.b()]
+}
+
+/// Slide Show ▸ Projector Contrast: the show draws a stronger picture for a washed-out projector,
+/// switches live during the show, and never changes the deck.
+#[test]
+fn projector_contrast_deepens_the_shown_slide_without_changing_the_deck() {
+    let mut s = deckcraft_engine::Session::with_new();
+    s.execute("design.background", &json!({"color": "#A0A0A0"})).unwrap();
+    let before = s.active().unwrap().doc.clone();
+    let mut h = harness(s, Services::default());
+    h.state_mut().ui.presenter_view = false;
+    h.state_mut().run("show.start", json!({})).unwrap();
+    h.run_steps(4);
+    let plain = shown_corner(&h);
+    assert_eq!(plain, [0xA0, 0xA0, 0xA0], "the background as it is");
+
+    assert_eq!(h.state_mut().run("show.projector", json!({"on": true})).unwrap(), json!({"on": true}));
+    h.run_steps(4);
+    assert!(h.state().show.as_ref().unwrap().projector_on());
+    let strong = shown_corner(&h);
+    assert_eq!(strong, deckcraft_render::projector_rgb([0xA0; 3]), "the projector look");
+    assert!(strong[0] < plain[0], "grey is deepened: {strong:?}");
+    let after = h.state().session.active().unwrap().doc.clone();
+    assert!(Arc::ptr_eq(&before, &after), "the deck itself is untouched");
+
+    // A toggle (no `on`) turns it off again, mid-show.
+    assert_eq!(h.state_mut().run("show.projector", json!({})).unwrap(), json!({"on": false}));
+    h.run_steps(4);
+    assert_eq!(shown_corner(&h), plain);
+}
+
+/// An edit to the deck while projector contrast is on is shown, still with the look.
+#[test]
+fn projector_contrast_follows_edits_to_the_deck() {
+    let mut s = deckcraft_engine::Session::with_new();
+    s.execute("design.background", &json!({"color": "#A0A0A0"})).unwrap();
+    let mut h = harness(s, Services::default());
+    h.state_mut().ui.presenter_view = false;
+    h.state_mut().run("show.projector", json!({"on": true})).unwrap();
+    h.state_mut().run("show.start", json!({})).unwrap();
+    h.run_steps(4);
+    h.state_mut().session.execute("design.background", &json!({"color": "#6080C0"})).unwrap();
+    h.run_steps(4);
+    assert_eq!(shown_corner(&h), deckcraft_render::projector_rgb([0x60, 0x80, 0xC0]));
 }

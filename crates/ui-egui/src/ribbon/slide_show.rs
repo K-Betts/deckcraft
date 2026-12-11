@@ -70,6 +70,12 @@ pub(crate) fn slide_show(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
             }
         });
     });
+    // Maths edition: stronger contrast for a washed-out classroom projector (the deck is unchanged).
+    row.group(RibbonGroup::new("slideShow.projector", "Classroom", Icon::SetUpShow.id().into()), |ui| {
+        Stack::new().show(ui, |ui, _| {
+            Checkbox::new(Bind::given(app.ui.maths.projector_contrast)).command("show.projector").label(tl!("Projector Contrast")).show(ui);
+        });
+    });
 }
 
 /// Opens rehearsal recording and its help link.
