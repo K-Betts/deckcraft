@@ -239,6 +239,10 @@ impl eframe::App for WebShell {
         if let Some(bridge) = &self.bridge {
             bridge.report_dirty(&self.app);
         }
+        // Closing or reloading the tab with unsaved changes asks first, as PowerPoint does (#60).
+        // A tab can only ask through the browser's own "Leave site?" question. An embedding page
+        // decides for itself from `deckcraft:dirty`, and an audience window edits nothing.
+        craft::quit::web::hold_leave(self.bridge.is_none() && self.audience.is_none() && self.app.has_unsaved_changes());
         if self.audience.is_none() {
             self.saved.save(&self.app, ctx);
         }
