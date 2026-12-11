@@ -2,6 +2,7 @@
 
 mod effects;
 mod size;
+mod text_box;
 
 use craft::behavior::Mixed;
 use std::collections::HashMap;
@@ -32,8 +33,11 @@ pub(crate) const TRANSPARENCY_DECIMALS: FieldDecimals = FieldDecimals::Fixed(1);
 #[derive(Default)]
 pub struct FormatPaneState {
     scale_base: HashMap<(u64, u32), (f64, f64)>,
-    lock_aspect: bool,
-    centre_origin: bool,
+    /// Lock aspect ratio, per shape; a shape not in the map uses PowerPoint's default (ticked for
+    /// pictures, clear for other shapes).
+    lock_aspect: HashMap<(u64, u32), bool>,
+    /// From: Center rather than Top Left Corner, for Horizontal and Vertical position.
+    centre_origin: (bool, bool),
 }
 
 /// Percent transparency (0 = opaque) of a solid fill, the same number `shape.fill`'s
@@ -155,24 +159,6 @@ fn select(ui: &mut Ui, label: &'static str, current: &str, items: &[(&'static st
     field.settle(|_, output| output.events.committed().cloned()).flatten().filter(|picked| picked != current)
 }
 
-fn choice_buttons(ui: &mut Ui, label: &'static str, current: &str, items: &[(&'static str, &str)]) -> Option<String> {
-    let mut field = Field::new(Word::plain(crate::i18n::t(label))).layout(FieldLayout::Beside).id_salt(label).show(ui, |ui, _| {
-        let mut row = Row::new().wrap(true).show(ui, |ui, _| {
-            let mut picked = None;
-            for (name, value) in items {
-                if Button::new(Word::plain(name)).id_salt(value).show(ui).clicked() {
-                    picked = Some((*value).to_owned());
-                }
-            }
-            picked
-        });
-        row.settle(|_, picked| picked.take()).flatten()
-    });
-    field.settle(|_, picked| picked.take()).flatten().filter(|picked| picked != current)
-}
-
-/// The dash presets the Line section offers: name, preset, and the sample's dash and gap lengths as fractions of the
-/// sample's width, so each reads at icon size (an empty pattern draws solid).
 const DASHES: [(&str, &str, &[f32]); 5] = [
     ("Solid", "solid", &[]),
     ("Round dot", "sysDot", &[0.08, 0.13]),
@@ -496,7 +482,6 @@ fn picture_fill_options(app: &mut SlideApp, ui: &mut Ui, picture: &deckcraft_mod
 }
 
 fn text_tab(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
-    use deckcraft_model::text::{Anchor, AutoFit};
     Section::fixed(Word::plain(tl!("Text Fill"))).id_salt("text-fill").show(ui, |ui, _| {
         color_row(app, ui, &format!("shape:{}:text-fill", sh.id.0), "Color", None, |app, pick| {
             if let Some(color) = pick {
@@ -505,67 +490,7 @@ fn text_tab(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
         });
         text_transparency_slider(app, ui, sh);
     });
-    let body = sh.text.as_ref().map(|text| text.body.clone()).unwrap_or_default();
-    Section::fixed(Word::plain(tl!("Text Box"))).id_salt("text-box").show(ui, |ui, _| {
-        let anchor = match body.anchor.unwrap_or(Anchor::Top) {
-            Anchor::Top => "top",
-            Anchor::Middle => "middle",
-            Anchor::Bottom => "bottom",
-            Anchor::Justified => "justified",
-            Anchor::Distributed => "distributed",
-        };
-        if let Some(anchor) = choice_buttons(ui, "Vertical alignment", anchor, &[("Top", "top"), ("Middle", "middle"), ("Bottom", "bottom")]) {
-            run(app, "format.anchor", json!({"anchor": anchor}));
-        }
-        let autofit = match body.autofit {
-            Some(AutoFit::Shrink { .. }) => "shrink",
-            Some(AutoFit::Shape) => "resize",
-            _ => "none",
-        };
-        if let Some(mode) = choice_buttons(
-            ui,
-            "Autofit",
-            autofit,
-            &[("Do not Autofit", "none"), ("Shrink text on overflow", "shrink"), ("Resize shape to fit text", "resize")],
-        ) {
-            run(app, "format.autofit", json!({"mode": mode}));
-        }
-        if let Some(wrap) = checkbox(ui, tl!("Wrap text in shape"), body.wrap.unwrap_or(true)) {
-            run(app, "format.wrap", json!({"on": wrap}));
-        }
-        Section::fixed(Word::plain(tl!("Margins (pt)"))).show(ui, |ui, _| {
-            for (label, key, value) in [
-                ("Left", "left", body.inset_l.unwrap_or(7.2)),
-                ("Right", "right", body.inset_r.unwrap_or(7.2)),
-                ("Top", "top", body.inset_t.unwrap_or(3.6)),
-                ("Bottom", "bottom", body.inset_b.unwrap_or(3.6)),
-            ] {
-                if let Some(value) = number(ui, label, value, 1.0, UnitKind::Points) {
-                    run(app, "format.margins", json!({key: value.max(0.0)}));
-                }
-            }
-        });
-        let mut columns = Field::new(Word::plain(tl!("Columns"))).layout(FieldLayout::Beside).show(ui, |ui, _| {
-            let mut row = Row::new().wrap(true).show(ui, |ui, _| {
-                let mut picked = None;
-                for count in 1..=3 {
-                    if Button::new(count.to_string()).show(ui).clicked() {
-                        picked = Some(count);
-                    }
-                }
-                (picked, Button::new(Word::plain(tl!("Columns…"))).show(ui).clicked())
-            });
-            row.settle(|_, output| *output)
-        });
-        if let Some((count, dialog)) = columns.settle(|_, output| *output).flatten() {
-            if let Some(count) = count {
-                run(app, "format.columns", json!({"count": count, "spacing": 18}));
-            }
-            if dialog {
-                app.open_dialog("columns", json!({}));
-            }
-        }
-    });
+    text_box::section(app, ui, sh, "text");
 }
 
 fn picture_tab(app: &mut SlideApp, ui: &mut Ui, sh: &Shape) {
