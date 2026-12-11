@@ -354,6 +354,11 @@ pub struct Shape {
     pub text: Option<TextBody>,
     pub hidden: bool,
     pub locked: bool,
+    /// Lock aspect ratio (`noChangeAspect` on the shape's `*Locks`): corner handles keep its
+    /// proportions. `None`: PowerPoint's default for the kind (on for pictures and media, off
+    /// for everything else); see [`Shape::keeps_aspect`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock_aspect: Option<bool>,
     /// Text box (`txBox="1"`): no fill, autosize, wrap off by default.
     pub text_box: bool,
     /// Alt text.
@@ -437,6 +442,7 @@ impl Default for Shape {
             text: None,
             hidden: false,
             locked: false,
+            lock_aspect: None,
             text_box: false,
             descr: String::new(),
             title: String::new(),
@@ -458,6 +464,11 @@ impl Shape {
     }
     pub fn is_placeholder(&self) -> bool {
         self.ph.is_some()
+    }
+    /// Lock aspect ratio: what the file or the user set, else PowerPoint's default (on for a
+    /// picture or a video/audio clip, off for every other kind).
+    pub fn keeps_aspect(&self) -> bool {
+        self.lock_aspect.unwrap_or(matches!(self.kind, ShapeKind::Picture { .. } | ShapeKind::Media(_)))
     }
     pub fn ph_type(&self) -> Option<PhType> {
         self.ph.as_ref().map(|p| p.kind)

@@ -28,7 +28,7 @@ pub(super) fn tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape, 
     let alt = AltText::parts(text, decorative);
     let lengths = lengths(app);
     let (base_w, base_h) = *app.format_pane.scale_base.entry((uid, sh.id.0)).or_insert((x.w, x.h));
-    let locked = lock_aspect(app, sh, uid);
+    let locked = sh.keeps_aspect();
 
     Section::fixed(Word::plain(tl!("Size"))).id_salt((uid, sh.id.0, "size")).show(ui, |ui, _| {
         for (label, value, key) in [("Height", x.h, "h"), ("Width", x.w, "w")] {
@@ -54,7 +54,7 @@ pub(super) fn tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape, 
             }
         }
         if let Some(value) = Checkbox::new(Bind::given(locked)).label(Word::plain(tl!("Lock aspect ratio"))).show(ui).events.committed() {
-            app.format_pane.lock_aspect.insert((uid, sh.id.0), *value);
+            run(app, "shape.lockAspect", json!({"locked": *value}));
         }
     });
     Section::fixed(Word::plain(tl!("Position"))).id_salt((uid, sh.id.0, "position")).show(ui, |ui, _| {
@@ -91,12 +91,6 @@ pub(super) fn tab(app: &mut SlideApp, ui: &mut Ui, sh: &deckcraft_model::Shape, 
             run(app, "shape.altText", params);
         }
     });
-}
-
-/// Lock aspect ratio for this shape: what the user ticked, else PowerPoint's default (ticked for
-/// a picture, clear for other shapes).
-pub(super) fn lock_aspect(app: &SlideApp, sh: &deckcraft_model::Shape, uid: u64) -> bool {
-    app.format_pane.lock_aspect.get(&(uid, sh.id.0)).copied().unwrap_or(matches!(sh.kind, deckcraft_model::ShapeKind::Picture { .. }))
 }
 
 /// Lengths in the pane: stored in points, shown in the user's measurement unit.
