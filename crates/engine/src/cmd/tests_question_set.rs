@@ -445,7 +445,7 @@ fn answers_and_clicks(s: &Session, i: usize) -> (Vec<u32>, Vec<u32>) {
 }
 
 #[test]
-fn each_answer_sits_after_its_question_and_appears_on_a_click_in_order() {
+fn each_answer_sits_below_its_question_and_appears_on_a_click_in_order() {
     let mut s = session();
     let i = insert(&mut s, json!({"skill": FRAC, "count": 6}));
     let (answers, clicks) = answers_and_clicks(&s, i);
@@ -458,8 +458,11 @@ fn each_answer_sits_after_its_question_and_appears_on_a_click_in_order() {
         let qb = sl.shapes.iter().find(|sh| sh.name == format!("{QUESTION_SHAPE}{}", letter(k))).unwrap();
         let ab = sl.shapes.iter().find(|sh| sh.name == format!("{ANSWER_ON_SLIDE}{}", letter(k))).unwrap();
         let (qx, ax) = (qb.xfrm.unwrap(), ab.xfrm.unwrap());
-        assert!(ax.x >= qx.x + qx.w - 3.0, "{k}: the answer comes after the question");
-        assert!((ax.y - qx.y).abs() < 0.5, "{k}: on the same line");
+        // The answer sits on the line below its question, lined up with the question's text
+        // (not its letter), and the question keeps to one line when it fits the cell.
+        assert!(ax.y >= qx.y + qx.h - 0.5, "{k}: the answer is below the question");
+        assert!(ax.x > qx.x && ax.x < qx.x + qx.w * 0.5, "{k}: the answer lines up under the question's text");
+        assert_ne!(qb.text.as_ref().unwrap().body.wrap, Some(true), "{k}: a short question is not squeezed onto two lines");
         let text = ab.text.as_ref().unwrap().paragraphs[0].text();
         assert!(text.starts_with("= "), "{k}: {text}");
         assert_eq!(answer_after(&q.text, &q.answer), format!("= {}", q.answer));
