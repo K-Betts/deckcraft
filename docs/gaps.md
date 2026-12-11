@@ -23,7 +23,7 @@ revision history.
 | 3 | PPTX round trip drops media playback options (#74) | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 4 | SVG pictures don't render (EMF/WMF do) | File format | B | 4–8 | [file-format-parity.md](file-format-parity.md) |
 | 5 | Localization: English and German only | Localization | B (4 more languages) | 45–80 | [localization-parity.md](localization-parity.md) |
-| 6 | No printing | Feature | B | 5–8 | [file-format-parity.md](file-format-parity.md) |
+| 6 | Printing goes through a PDF viewer (no direct print dialog) | Feature | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 7 | Fonts: only Regular, Bold and Italic faces (#69) | Feature | B | 3–5 | [ui-parity.md](ui-parity.md) |
 | 8 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
 | 9 | Presenter view isn't placed on the second display | Hardware | B | 3–5 | [slideshow-parity.md](slideshow-parity.md) |
@@ -140,10 +140,12 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Impact:** large PDFs; blurry when zoomed or printed.
 - **Estimate:** 5–8 h (vector paths, fills and text through the PDF writer). **Beta blocker.**
 
-### No printing
-- **Evidence:** checklist row "Print" is missing; PR #66 (browser print) is open.
-- **Impact:** handouts and speaker notes are printed in many workplaces.
-- **Estimate:** 5–8 h (print through the PDF path and each OS's print dialog). **Beta blocker.**
+### Printing goes through a PDF viewer
+- **Evidence:** File ▸ Print has PowerPoint's choices (slides, notes pages, handouts 1–9, Frame
+  Slides, Color/Grayscale) and writes a PDF; the desktop opens it in the system PDF viewer, where the
+  user presses Print again, and the web downloads it. PR #66 (browser print) is open.
+- **Impact:** one extra step; Pure Black and White isn't offered.
+- **Estimate:** 2–4 h (each OS's print dialog straight from the app).
 
 ### No video export; the animated GIF has no transitions or builds
 - **Evidence:** checklist row "Export video (MP4) / animated GIF" is partial: `file.export` writes

@@ -56,6 +56,7 @@ pub fn print_params(bs: &Backstage, slides: &[usize]) -> Value {
         "slides": slides,
         "includeHidden": true,
         "frame": bs.print_frame,
+        "color": if bs.print_grayscale { "grayscale" } else { "color" },
         "paper": bs.print_paper,
         "orientation": if bs.print_landscape { "landscape" } else { "portrait" },
     })
@@ -135,6 +136,10 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, _cx: &mut BodyCx<'_>, bs: &
                         .enabled(bs.print_layout != "slides")
                         .show(ui);
                 });
+                let colors = [Entry::new(false, "Color"), Entry::new(true, "Grayscale")];
+                Field::new(tl!("Color")).show(ui, |ui, _| {
+                    Select::new(tl!("Color"), Bind::bound(&mut bs.print_grayscale), &colors).show(ui);
+                });
             });
             range_changed |= Checkbox::new(Bind::bound(&mut bs.print_hidden)).label(tl!("Print Hidden Slides")).show(ui).value().is_some();
             Checkbox::new(Bind::bound(&mut bs.print_frame)).label(tl!("Frame Slides")).show(ui);
@@ -171,10 +176,11 @@ fn preview(ui: &mut Ui, bs: &mut Backstage, doc: Arc<deckcraft_model::Presentati
     let index = bs.preview_page;
     // [4, 0, 2, 3] at two per page gives [4, 0], [2, 3]; index 1 paints 2 then 3.
     let on_page = pages.nth(index).unwrap_or_default();
-    let frame = bs.print_frame || layout != "slides";
+    // What the PDF draws: a frame only when Frame Slides is ticked, in grey when Grayscale is chosen.
+    let frame = bs.print_frame;
     let (pw, ph) = print_page_size(bs, &doc);
     let thumbs = thumbnails(ui.ctx());
-    let source = DeckThumbs::new(doc.clone(), false);
+    let source = DeckThumbs::new(doc.clone(), bs.print_grayscale);
     let paint_page = |cx: &ContentPainterCx<'_>, area: Rect| {
         cx.surface(area, SurfaceKind::Canvas, Corners::All);
         if on_page.is_empty() {

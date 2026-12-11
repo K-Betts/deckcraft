@@ -133,7 +133,7 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand {
         id: "app.print",
         label: "Print",
-        params: "{layout?, perPage?, slides?, includeHidden?, frame?, paper?: letter|a4|legal|a3, orientation?: portrait|landscape}",
+        params: "{layout?, perPage?, slides?, includeHidden?, frame?, color?: color|grayscale, paper?: letter|a4|legal|a3, orientation?: portrait|landscape}",
     },
     UiCommand { id: "app.about", label: "About DeckCraft", params: "{}" },
     UiCommand { id: "app.checkUpdates", label: "Check for Updates…", params: "{}" },
