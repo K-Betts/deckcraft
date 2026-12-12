@@ -53,6 +53,16 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     UiCommand { id: "view.appearance", label: "Appearance", params: "{mode: \"system\"|\"light\"|\"dark\"}" },
     UiCommand { id: "show.teacher", label: "Teacher Mode", params: "{on?: bool}: present with the annotation overlay" },
     UiCommand { id: "show.teacherKeep", label: "Keep Annotations on Advance", params: "{on?: bool}" },
+    UiCommand {
+        id: "show.projector",
+        label: "Projector Contrast",
+        params: "{on?: bool} → {on}: the slide show draws slides with stronger contrast for a washed-out projector; the deck is not changed",
+    },
+    UiCommand {
+        id: "show.teacherColourSafe",
+        label: "Colour-Blind-Safe Pens",
+        params: "{on?: bool} → {on}: Teacher Mode pens and highlighters use colours that colour-blind pupils can tell apart",
+    },
     UiCommand { id: "handwriting.train", label: "Train My Handwriting…", params: "{on?: bool}: open or close the handwriting training screen" },
     UiCommand { id: "handwriting.export", label: "Export Handwriting Profile…", params: "{}: save a copy of the trained handwriting as a file" },
     UiCommand {

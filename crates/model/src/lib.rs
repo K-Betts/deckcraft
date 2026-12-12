@@ -10,6 +10,7 @@
 pub mod anim;
 pub mod bidi;
 pub mod chart;
+pub mod colour_vision;
 pub mod defaults;
 pub mod edit;
 pub use craft_drawingml::numfmt;

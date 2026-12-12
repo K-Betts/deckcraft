@@ -26,6 +26,7 @@ pub mod keys;
 pub mod latex;
 pub mod links;
 pub mod media_refs;
+pub mod plot;
 pub mod questions;
 pub mod recovery;
 pub mod sample;
@@ -1083,6 +1084,8 @@ mod tests_equation;
 mod tests_inline_equation;
 #[cfg(test)]
 mod tests_keys;
+#[cfg(test)]
+mod tests_text_box;
 
 /// The kind of atomic replacement in the current edited text body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

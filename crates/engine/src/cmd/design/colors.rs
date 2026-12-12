@@ -112,11 +112,13 @@ fn next_scheme(
     let mut next = current.clone();
     if let Some(name) = given {
         if let Some(builtin) = builtin_color_schemes().into_iter().find(|c| c.name.eq_ignore_ascii_case(name)) {
+            // A built-in scheme keeps its own spelling, however the name was typed.
             next = builtin;
         } else if slots.is_none() {
             return Err(bad("design.colors", format!("no colour scheme `{name}`")));
+        } else {
+            next.name = name.to_string();
         }
-        next.name = name.to_string();
     }
     if let Some(changes) = slots {
         for (slot, rgb) in changes {

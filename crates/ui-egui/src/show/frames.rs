@@ -120,6 +120,8 @@ pub(crate) struct ShowFrames {
     next: Option<(FrameKey, CachedTexture)>,
     prepared: Option<PaintFrame>,
     shown: Option<usize>,
+    /// Draw with projector contrast (set each pass from the teacher's setting).
+    pub(super) projector: bool,
 }
 
 /// Scheduling options for the independent frame, backdrop and preview queues.
@@ -181,9 +183,9 @@ impl ShowFrames {
         let (Some(wanted), Some(queues)) = (&self.wanted, &self.queues) else { return };
         // Only prepare receives finished previews; a request must not replace one before validation.
         if self.next.is_none() && !queues.previews.contains(&NextPreview) && queues.previews.counts().finished == 0 {
-            let (doc, slide, size) = (wanted.doc.clone(), wanted.slide, wanted.size);
+            let (doc, slide, size, projector) = (wanted.doc.clone(), wanted.slide, wanted.size, self.projector);
             queues.previews.submit(NextPreview, Priority::NEAR, move |cancel| {
-                let image = preview_job(doc.clone(), slide, size)(cancel);
+                let image = preview_job(doc.clone(), slide, size, projector)(cancel);
                 PreviewFrame { doc, slide, image }
             });
         }
@@ -241,7 +243,7 @@ impl ShowFrames {
         let Some(queues) = &self.queues else { return };
         while let Some(done) = queues.backdrops.try_recv() {
             if Arc::ptr_eq(&done.result.doc, doc) && done.key.doc == Arc::as_ptr(doc) as usize {
-                put_backdrop(&store, ctx, done.key, done.result);
+                put_backdrop(&store, ctx, done.key, done.result, self.projector);
             }
         }
     }
@@ -268,7 +270,7 @@ impl ShowFrames {
             }
         }
         let image = Arc::new(render_backdrop(doc, key, render_threads()));
-        put_backdrop(&store, ctx, key, Backdrop { doc: doc.clone(), image: image.clone() });
+        put_backdrop(&store, ctx, key, Backdrop { doc: doc.clone(), image: image.clone() }, self.projector);
         image
     }
 
@@ -333,9 +335,9 @@ fn put_frame(store: &TextureStore<FrameKey>, ctx: &Context, key: FrameKey, doc: 
     store.put_with_source(ctx, key.clone(), key.revision(), source.image.clone(), source, bytes)
 }
 
-fn put_backdrop(store: &TextureStore<FrameKey>, ctx: &Context, key: BackKey, source: Backdrop) {
+fn put_backdrop(store: &TextureStore<FrameKey>, ctx: &Context, key: BackKey, source: Backdrop, projector: bool) {
     let bytes = source.image.pixels.len();
-    let image = crate::textures::to_color_image(&source.image, false);
+    let image = super::render::finish((*source.image).clone(), projector);
     let key = FrameKey::Backdrop(key);
     store.put_with_source(ctx, key.clone(), key.revision(), image, Arc::new(source), bytes);
 }
@@ -453,6 +455,7 @@ pub(crate) fn prepare(
             &plays,
             &stamps,
             backdrop.as_deref(),
+            show.frames.projector,
         );
         put_frame(&store, ctx, frame_key.clone(), doc.clone(), image)
     });
@@ -471,7 +474,21 @@ pub(crate) fn prepare(
     } else {
         let overlay = FrameKey::Overlay(key.clone(), skip.clone());
         if animating || store.state(ctx, &overlay, overlay.revision()).shown().is_none() {
-            let image = render_overlay(doc, slide, tl.clone(), key.step, t, size, hidden.clone(), &skip, &times, render_threads(), &plays, &stamps);
+            let image = render_overlay(
+                doc,
+                slide,
+                tl.clone(),
+                key.step,
+                t,
+                size,
+                hidden.clone(),
+                &skip,
+                &times,
+                render_threads(),
+                &plays,
+                &stamps,
+                show.frames.projector,
+            );
             put_picture(&store, ctx, overlay.clone(), doc, image);
         }
         Some(overlay)
@@ -492,8 +509,9 @@ pub(crate) fn prepare(
             if store.state(ctx, &frame, frame.revision()).shown().is_none() && !queues.next.contains(&wanted) {
                 let doc = doc.clone();
                 let next = wanted.slide;
+                let projector = show.frames.projector;
                 queues.next.submit(wanted, Priority::BACKGROUND, move |cancel| {
-                    let image = prefetch_job(doc.clone(), next, size)(cancel);
+                    let image = prefetch_job(doc.clone(), next, size, projector)(cancel);
                     Prefetch { doc, image }
                 });
                 ctx.request_repaint();
@@ -512,6 +530,7 @@ fn prepare_transition(
     store: &TextureStore<FrameKey>,
     frame: &mut PaintFrame,
 ) {
+    let projector = show.frames.projector;
     let Some(tr) = &mut show.trans else { return };
     let p = tr.progress(now);
     if p >= 1.0 {
@@ -554,7 +573,7 @@ fn prepare_transition(
             .collect();
         let image = deckcraft_render::render_blend(doc, (from, slide), morph.mix, &morph.shapes, &text, &paths, &opts);
         let key = FrameKey::Morph(frame.key.clone(), from);
-        put_picture(store, ctx, key.clone(), doc, crate::textures::to_color_image(&image, false));
+        put_picture(store, ctx, key.clone(), doc, super::render::finish(image, projector));
         frame.morph = Some(key);
     } else {
         if deckcraft_anim::uses_slide_parts(&tr.kind, &tr.option) {
@@ -564,7 +583,7 @@ fn prepare_transition(
                 .enumerate()
                 .any(|(part, key)| (part >= 2 || tr.from.is_some()) && store.state(ctx, key, key.revision()).shown().is_none());
             if missing {
-                for (key, image) in keys.iter().zip(part_textures(doc, tr.from, slide, size)) {
+                for (key, image) in keys.iter().zip(part_textures(doc, tr.from, slide, size, projector)) {
                     if let Some(image) = image {
                         put_picture(store, ctx, key.clone(), doc, image);
                     }
@@ -579,7 +598,7 @@ fn prepare_transition(
             let key = FrameKey::Frame(key);
             if store.state(ctx, &key, key.revision()).shown().is_none() {
                 let hidden = hidden_on_entry(doc, from);
-                let image = render_frame(doc, from, timeline, step, 0.0, size, hidden, vec![], &[], render_threads(), &[], &[], None);
+                let image = render_frame(doc, from, timeline, step, 0.0, size, hidden, vec![], &[], render_threads(), &[], &[], None, projector);
                 put_frame(store, ctx, key.clone(), doc.clone(), image);
             }
             frame.old = Some(key);
@@ -700,8 +719,8 @@ mod tests {
         let size = (source.image.size[0] as u32, source.image.size[1] as u32);
         let timeline = ShowState::timeline(&doc, 0);
         let step = timeline.steps();
-        let visible = render_frame(&doc, 0, timeline.clone(), step, 0.0, size, vec![], vec![], &[], 0, &[], &[], None);
-        let hidden = render_frame(&doc, 0, timeline, step, 0.0, size, vec![audio], vec![], &[], 0, &[], &[], None);
+        let visible = render_frame(&doc, 0, timeline.clone(), step, 0.0, size, vec![], vec![], &[], 0, &[], &[], None, false);
+        let hidden = render_frame(&doc, 0, timeline, step, 0.0, size, vec![audio], vec![], &[], 0, &[], &[], None, false);
         assert_ne!(visible.pixels, hidden.pixels, "the fixture's audio glyph must be visible without the hidden mask");
         assert_eq!(source.image.pixels, hidden.pixels, "the fade must not reveal audio hidden on the departing slide");
         Ok(())
