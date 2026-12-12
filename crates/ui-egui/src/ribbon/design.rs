@@ -96,7 +96,11 @@ pub(crate) fn design(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
                         })
                     });
                     // PLAN: plan error: the widget MenuItem::new takes a label; the two-argument signature belongs to cloud-ui.
-                    if MenuItem::new(cs.name.clone()).sample(ThumbAspect::new(48, 10), sample).show(ui).ran {
+                    let mut item = MenuItem::new(cs.name.clone()).sample(ThumbAspect::new(48, 10), sample);
+                    if deckcraft_model::theme::is_colour_safe_scheme(&cs.name) {
+                        item = item.detail("Colour-blind safe");
+                    }
+                    if item.show(ui).ran {
                         let _ = app.run("design.colors", json!({"name": cs.name}));
                     }
                 }

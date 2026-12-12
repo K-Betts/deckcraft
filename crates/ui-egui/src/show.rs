@@ -32,6 +32,8 @@ pub struct Show {
     view: craft::behavior::CanvasView,
     zoomed: bool,
     frames: frames::ShowFrames,
+    /// Projector contrast: the deck it was turned on for and the copy the show draws instead.
+    projector: Option<(std::sync::Arc<Presentation>, std::sync::Arc<Presentation>)>,
     next_preview: Option<(std::sync::Arc<Presentation>, usize)>,
     /// Requested presenter mode, resolved by the show's first visible pass.
     pub(crate) presenter_start: PresenterStart,
@@ -208,6 +210,31 @@ pub(crate) struct ShowInputState {
 }
 
 impl Show {
+    /// The deck the show draws: `doc` itself, or with projector contrast on, a copy of it with the
+    /// same slides. The copy has its own identity, so pictures drawn with and without the look are
+    /// never mixed up, and the file itself is never touched.
+    pub(crate) fn shown_doc(&mut self, doc: std::sync::Arc<Presentation>, projector: bool) -> std::sync::Arc<Presentation> {
+        self.frames.projector = projector;
+        if !projector {
+            self.projector = None;
+            return doc;
+        }
+        if let Some((source, copy)) = &self.projector
+            && std::sync::Arc::ptr_eq(source, &doc)
+        {
+            return copy.clone();
+        }
+        let copy = std::sync::Arc::new((*doc).clone());
+        self.projector = Some((doc, copy.clone()));
+        copy
+    }
+
+    /// Whether the show is drawing its slides with projector contrast.
+    #[cfg(test)]
+    pub(crate) fn projector_on(&self) -> bool {
+        self.frames.projector
+    }
+
     /// Initialise show state at the requested slide with reading/presenter modes; an out-of-range
     /// slide starts an ended show.
     pub fn new(doc: &Presentation, from: usize, reading: bool, presenter: bool) -> Self {
@@ -215,6 +242,7 @@ impl Show {
             view: craft::behavior::CanvasView::new(egui::Rect::NOTHING, Point::ORIGIN, 1.0),
             zoomed: false,
             frames: Default::default(),
+            projector: None,
             next_preview: None,
             presenter_start: if presenter { PresenterStart::Forced } else { PresenterStart::Off },
             presenter_viewport: None,

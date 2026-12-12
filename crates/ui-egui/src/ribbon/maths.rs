@@ -71,5 +71,9 @@ pub(super) fn view_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
             Checkbox::new(Bind::given(app.ui.maths.keep_annotations_on_advance)).command("show.teacherKeep").label("Keep marks on advance").show(ui);
             Button::command(CommandRef::with_params("handwriting.train", json!({"on": true}))).label("Train handwriting…").show(ui);
         });
+        Stack::new().show(ui, |ui, _| {
+            Checkbox::new(Bind::given(app.ui.maths.colour_safe_pens)).command("show.teacherColourSafe").label("Colour-blind-safe pens").show(ui);
+            Checkbox::new(Bind::given(app.ui.maths.projector_contrast)).command("show.projector").label("Projector contrast").show(ui);
+        });
     });
 }

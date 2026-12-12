@@ -29,7 +29,7 @@ The rebrand plan (`PLAN-rebrand-full.md`) was moved to the archive folder outsid
 | E3. PowerPoint fidelity | Run `deckcraft-cli fidelity` on more of the owner's real decks (copies only); fix each difference or list it as a known gap. Old Phase 2. | Every deck in the test folder has a difference report; each difference is fixed or listed; the owner confirms in PowerPoint. | Tool built; not run on more decks |
 | E4. iPad and touch | Touch maps to pointer events; Apple Pencil draws on the slide; palm wipe checked on real hardware. Old W2. | The owner draws on the iPad (web app) with Pencil and fingers during a lesson. | Partly built, unchecked on hardware |
 | E5. Live projection | Presenter URL (editable) and viewer URL (read-only live view) through a tiny stateless relay; no slide content stored or logged. Old W3. | The owner edits on the iPad and the board shows the change in real time. | Not started |
-| Later | Editable number lines and coordinate grids as slide shapes (done, `feat/number-lines-and-grids`); high-contrast projector mode; colour-blind palettes (rest of old Phase 3). | | Partly done |
+| Later | Editable number lines and coordinate grids as slide shapes (done, `feat/number-lines-and-grids`); high-contrast projector mode; colour-blind palettes (rest of old Phase 3). | | Partly done. Projector contrast and colour-blind palettes and pens: PR `feat/projector-contrast-palettes` (2026-12-11; owner to check on a real projector) |
 | Later | Sharing with colleagues: signed, notarised `.dmg` (Apple Developer account), app sandbox, `cargo audit`, privacy statement (rest of old Phase 4). | | Not started |
 | Later | Word and Excel: fork WordCraft and GridCraft, repeat E1–E3 for `.docx` and `.xlsx` (old Phase 5). | | Not started |
 
