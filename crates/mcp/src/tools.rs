@@ -137,7 +137,7 @@ pub fn tool_definitions() -> Vec<Value> {
                     "textLayer": boolean("PDF: invisible text layer for search, select and copy (default true)"),
                     "frame": boolean("PDF: thin frame around each slide (default true for notes and handouts, false for full-page slides)"),
                     "color": {"type": "string", "enum": ["color", "grayscale"], "description": "PDF: print in color or grayscale (default color)"},
-                    "paper": {"type": "string", "enum": ["letter", "a4", "legal", "a3"], "description": "PDF notes/handouts: paper size (default letter)"},
+                    "paper": {"type": "string", "enum": ["letter", "a4", "legal", "a3"], "description": "PDF notes/handouts: paper size (default a4)"},
                     "orientation": {"type": "string", "enum": ["portrait", "landscape"], "description": "PDF notes/handouts: page orientation (default portrait)"},
                     "width": {
                         "oneOf": [

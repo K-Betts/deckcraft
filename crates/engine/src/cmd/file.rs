@@ -469,7 +469,7 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<deckcraft_pdf::PdfOptions>
         "landscape" => true,
         other => return Err(bad("file.export", format!("orientation “{other}” isn't portrait or landscape"))),
     };
-    let paper = str_param(p, "paper").unwrap_or("letter");
+    let paper = str_param(p, "paper").unwrap_or("a4");
     o.paper = deckcraft_pdf::paper_size(paper, landscape).ok_or_else(|| {
         let ids: Vec<&str> = deckcraft_pdf::PAPERS.iter().map(|p| p.0).collect();
         bad("file.export", format!("paper “{paper}” isn't one of {}", ids.join(", ")))

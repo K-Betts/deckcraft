@@ -67,7 +67,7 @@ pub fn print_page_size(bs: &Backstage, doc: &deckcraft_model::Presentation) -> (
     if bs.print_layout == "slides" {
         return (doc.slide_size.width as f32, doc.slide_size.height as f32);
     }
-    let (w, h) = deckcraft_engine::cmd::file::paper_size(bs.print_paper, bs.print_landscape).unwrap_or((612.0, 792.0));
+    let (w, h) = deckcraft_engine::cmd::file::paper_size(bs.print_paper, bs.print_landscape).unwrap_or((595.28, 841.89));
     (w as f32, h as f32)
 }
 

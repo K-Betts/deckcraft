@@ -770,6 +770,19 @@ fn print_previews_pages_and_prints_a_pdf() {
 }
 
 #[test]
+fn print_starts_on_a4_without_frames() {
+    let s = Session::with_new();
+    let doc = s.doc().unwrap().doc.clone();
+    let bs = Backstage::new(Page::Print, (1, Some(0)));
+    let params = print_params(&bs, &[0]);
+    assert_eq!(params["paper"], "a4");
+    assert_eq!(params["frame"], false);
+    let mut notes = Backstage::new(Page::Print, (1, Some(0)));
+    notes.print_layout = "notes";
+    assert_eq!(print_page_size(&notes, &doc), (595.28, 841.89));
+}
+
+#[test]
 fn print_slides_follow_the_settings() {
     let mut s = Session::with_new();
     for _ in 0..4 {
@@ -790,6 +803,7 @@ fn print_slides_follow_the_settings() {
     bs.print_layout = "h6";
     assert_eq!(print_params(&bs, &[1, 3])["perPage"], 6);
     assert_eq!(print_params(&bs, &[1, 3])["layout"], "handouts");
+    bs.print_paper = "letter";
     assert_eq!(print_params(&bs, &[1])["paper"], "letter");
     assert_eq!(print_page_size(&bs, &doc), (612.0, 792.0));
     bs.print_paper = "a4";
@@ -801,6 +815,8 @@ fn print_slides_follow_the_settings() {
     assert_eq!(print_page_size(&bs, &doc), (doc.slide_size.width as f32, doc.slide_size.height as f32), "slides print slide-shaped");
     // Color by default; Grayscale and Frame Slides go to the PDF as chosen.
     assert_eq!(print_params(&bs, &[1])["color"], "color");
+    bs.print_frame = true;
+    assert_eq!(print_params(&bs, &[1])["frame"], true);
     bs.print_grayscale = true;
     bs.print_frame = false;
     assert_eq!(print_params(&bs, &[1])["color"], "grayscale");
