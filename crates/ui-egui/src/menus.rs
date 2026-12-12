@@ -9,7 +9,20 @@ use deckcraft_engine::cmd::needs_arguments;
 /// Language is picked in Preferences…, which the palette lists.
 /// The maths question commands are reached from the Insert tab's three entries (Get Ready
 /// Starter, Practice Questions, Exam Questions), so the palette does not list them as more.
-const PALETTE_HIDDEN: &[&str] = &["app.language", "slide.practice", "slide.examQuestion", "slide.hubExamQuestion", "questions.insertSet"];
+const PALETTE_HIDDEN: &[&str] = &[
+    "app.language",
+    "slide.practice",
+    "slide.examQuestion",
+    "slide.hubExamQuestion",
+    "questions.insertSet",
+    "questions.setOptions",
+    "questions.skills",
+    "questions.setInfo",
+    "maths.skills",
+    "maths.examSkills",
+    "bank.source",
+    "bank.hubLoad",
+];
 
 /// A palette entry shown in the interface language and found by that label or the English one.
 fn entry(id: &'static str, label: &'static str) -> HelpEntry {
@@ -40,8 +53,8 @@ mod tests {
     #[test]
     fn the_maths_question_commands_are_not_extra_entries() {
         let entries = palette_entries(&deckcraft_engine::Session::with_new());
-        for id in ["slide.practice", "slide.examQuestion", "slide.hubExamQuestion", "questions.insertSet"] {
-            assert!(!entries.iter().any(|entry| entry.command().id == id), "{id}");
+        for id in super::PALETTE_HIDDEN.iter().filter(|id| !id.starts_with("app.")) {
+            assert!(!entries.iter().any(|entry| entry.command().id == *id), "{id}");
         }
     }
 

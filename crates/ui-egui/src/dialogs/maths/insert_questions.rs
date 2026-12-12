@@ -172,6 +172,16 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     // Keep the chosen row in sight when the keys move it (a mouse scroll is left alone).
     let follow = down || up;
 
+    // While browsing nothing is chosen until the teacher picks a row (a click or ↑/↓), so Enter
+    // on the empty box cannot insert whichever skill happens to come first.
+    let mut picked = d.fields.contains_key("picked");
+    if (down || up) && query.trim().is_empty() {
+        if !picked {
+            sel = 0;
+        }
+        picked = true;
+    }
+
     let edit = ui.add(
         egui::TextEdit::singleline(&mut query)
             .hint_text("Type a skill, e.g. add fractions with the same denominator")
@@ -184,6 +194,7 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         d.fields.insert("focused".into(), "1".into());
     }
     if edit.changed() {
+        picked = false;
         sel = 0;
         d.fields.remove("level");
     }
@@ -214,6 +225,7 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Strand"));
         if strand != before {
             sel = 0;
+            picked = false;
             d.fields.remove("level");
             found = matches(app, &query, &strand);
         }
@@ -227,7 +239,7 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     egui::ScrollArea::vertical().id_salt("practice-skills").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
         // Browsing lists hundreds of skills: only the ones in sight are laid out.
         for (i, sk) in found.iter().enumerate() {
-            let on = i == sel;
+            let on = i == sel && (picked || !browsing);
             let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ROW_H));
             if !(ui.is_rect_visible(row) || (on && follow)) {
                 ui.allocate_exact_size(row.size(), Sense::hover());
@@ -266,14 +278,16 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             if r.clicked() {
                 chosen = i;
+                picked = true;
             }
             if r.double_clicked() {
                 chosen = i;
+                picked = true;
                 clicked_go = true;
             }
         }
     });
-    let sk = found.get(chosen).cloned();
+    let sk = found.get(chosen).filter(|_| picked || !browsing).cloned();
 
     let mut level = d.get("level", "").parse::<u8>().ok();
     let mut count = count;
@@ -343,7 +357,16 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         d.fields.insert("level".into(), l.to_string());
     }
     d.fields.insert("strand".into(), strand);
+    if picked {
+        d.fields.insert("picked".into(), "1".into());
+    } else {
+        d.fields.remove("picked");
+    }
     d.fields.insert("example".into(), if worked { "1".into() } else { String::new() });
+    // Enter with nothing chosen does nothing; the box keeps the keys, so ↑/↓ still work.
+    if enter && sk.is_none() {
+        edit.request_focus();
+    }
     if let Some(sk) = sk
         && (clicked_go || enter)
     {

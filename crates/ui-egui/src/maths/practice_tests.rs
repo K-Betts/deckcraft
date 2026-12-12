@@ -76,4 +76,39 @@ fn a_skill_picked_from_the_list_gives_one_worked_example() {
     assert!(example.is_example());
     assert_eq!(example.questions.len(), 1);
     assert_eq!(example.questions[0].source, TWO_STEP);
+
+    // Reroll on the slide: new numbers for the same kind of question, still one slide.
+    let before_text = example.questions[0].text.clone();
+    let mut text = before_text.clone();
+    for _ in 0..5 {
+        h.run_steps(3);
+        h.get_by_role_and_label(Role::Button, crate::maths::reroll_overlay::LABEL).click();
+        h.run_steps(3);
+        let st = h.state().session.active().unwrap();
+        assert_eq!(st.doc.slides.len(), before + 1, "replaced, not added");
+        text = State::of(&st.doc.slides[st.selection.slide]).unwrap().questions[0].text.clone();
+        if text != before_text {
+            break;
+        }
+    }
+    assert_ne!(text, before_text);
+}
+
+#[test]
+fn enter_on_the_empty_box_inserts_nothing_until_a_skill_is_picked() {
+    let mut h = harness();
+    let before = h.state().session.active().unwrap().doc.slides.len();
+    h.state_mut().run("app.dialog", json!({"id": ID})).unwrap();
+    h.run_steps(4);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().session.active().unwrap().doc.slides.len(), before);
+    assert_eq!(dialog_id(&h).as_deref(), Some(ID), "still open");
+    // ↓ picks the first skill, and Enter then inserts it.
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    assert_eq!(h.state().session.active().unwrap().doc.slides.len(), before + 1);
+    assert!(dialog_id(&h).is_none());
 }
