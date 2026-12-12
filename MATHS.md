@@ -155,6 +155,21 @@ have a new set of similar questions" (branch `feat/question-set-reroll`).
   pointer moves (like the practice bar), so it does not sit on the board all lesson. A statement
   answer ("x = 3") stands apart from its question; a sum's answer follows "= ".
 
+## Teacher Mode on the web: decisions taken while unattended (2026-12-11, owner to confirm)
+
+Owner reported on the web app: missing maths tools, a side panel that covered the screen and would
+not close, and pen strokes far too thick on the 100-inch TV (branch `fix/web-teacher-mode`).
+
+- **Every maths tool is on to begin with**, on the Mac and the web (it was Ruler and Number line).
+  A browser that saved that old two-tool list without anyone choosing it gets every tool; a list a
+  teacher chose is kept.
+- **Pens are thinner: 1, 1.75 and 3 points on a 540-point slide** (Thin, Medium, Thick; Medium was
+  3.3). Ink was already sized by the slide, not the screen's pixels (measured: the same share of the
+  slide at 1920×1080 and 3840×2160), so the fix is the widths. Medium is about 4 mm on a 100-inch
+  board. Ink saved before keeps its width.
+- **A tap on the board puts the maths tools chooser away** and does nothing else (no ink, no page
+  turn). Choose tools is three across, and the chooser opens clear of the toolbar's tab.
+
 ## Tidy writing: decisions still open (owner)
 
 Teacher Mode can turn trained handwriting into typed text (button in the pen's choices). Not yet
