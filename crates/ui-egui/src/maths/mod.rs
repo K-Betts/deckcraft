@@ -53,6 +53,8 @@ mod exam_library_tests;
 #[cfg(test)]
 mod exam_question_tests;
 #[cfg(test)]
+mod function_graph_tests;
+#[cfg(test)]
 mod get_ready_tests;
 #[cfg(test)]
 mod handwriting_tests;

@@ -184,6 +184,12 @@ fn nv_pr(w: &mut W, x: &mut Exp, o: &mut Out, s: &Shape) {
     w.close("p:nvPr");
 }
 
+/// Lock aspect ratio (`noChangeAspect`), first among the locking attributes as PowerPoint
+/// writes them.
+fn aspect(s: &Shape) -> A {
+    A::new().t("noChangeAspect", s.keeps_aspect())
+}
+
 /// Locking attributes. Lock writes the full set PowerPoint writes for the element's kind (and
 /// reads back as locked): see `read::shapes::is_locked`.
 fn locks(w: &mut W, tag: &str, s: &Shape, extra: A) {
@@ -301,7 +307,7 @@ pub fn shape(w: &mut W, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, depth
             w.open0("p:nvPicPr");
             cnvpr(w, x, o, id, s);
             w.open0("p:cNvPicPr");
-            locks(w, "a:picLocks", s, A::new().a("noChangeAspect", "1"));
+            locks(w, "a:picLocks", s, aspect(s));
             w.close("p:cNvPicPr");
             nv_pr(w, x, o, s);
             w.close("p:nvPicPr");
@@ -328,7 +334,7 @@ pub fn shape(w: &mut W, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, depth
             w.open0("p:nvGrpSpPr");
             cnvpr(w, x, o, id, s);
             w.open0("p:cNvGrpSpPr");
-            locks(w, "a:grpSpLocks", s, A::new());
+            locks(w, "a:grpSpLocks", s, aspect(s));
             w.close("p:cNvGrpSpPr");
             nv_pr(w, x, o, s);
             w.close("p:nvGrpSpPr");
@@ -365,11 +371,11 @@ pub fn shape(w: &mut W, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, depth
             cnvpr(w, x, o, id, s);
             let st = start.and_then(|(sid, site)| cx.ids.get(sid).map(|i| (i, site)));
             let en = end.and_then(|(sid, site)| cx.ids.get(sid).map(|i| (i, site)));
-            if st.is_none() && en.is_none() && !s.locked {
+            if st.is_none() && en.is_none() && !s.locked && !s.keeps_aspect() {
                 w.empty0("p:cNvCxnSpPr");
             } else {
                 w.open0("p:cNvCxnSpPr");
-                locks(w, "a:cxnSpLocks", s, A::new());
+                locks(w, "a:cxnSpLocks", s, aspect(s));
                 if let Some((i, site)) = st {
                     w.empty("a:stCxn", A::new().a("id", i).a("idx", site));
                 }
@@ -674,10 +680,10 @@ fn sp(w: &mut W, x: &mut Exp, o: &mut Out, id: u32, s: &Shape, math: bool) {
     if s.text_box {
         cnv = cnv.a("txBox", "1");
     }
-    let lock = s.ph.is_some() || s.locked;
+    let lock = s.ph.is_some() || s.locked || s.keeps_aspect();
     if lock {
         w.open("p:cNvSpPr", cnv);
-        locks(w, "a:spLocks", s, A::new());
+        locks(w, "a:spLocks", s, aspect(s));
         w.close("p:cNvSpPr");
     } else {
         w.empty("p:cNvSpPr", cnv);
@@ -716,7 +722,7 @@ fn frame_open(w: &mut W, x: &mut Exp, o: &mut Out, id: u32, s: &Shape) {
     w.open0("p:nvGraphicFramePr");
     cnvpr(w, x, o, id, s);
     w.open0("p:cNvGraphicFramePr");
-    w.empty("a:graphicFrameLocks", A::new().a("noGrp", "1").t("noDrilldown", s.locked).t("noMove", s.locked).t("noResize", s.locked));
+    w.empty("a:graphicFrameLocks", aspect(s).a("noGrp", "1").t("noDrilldown", s.locked).t("noMove", s.locked).t("noResize", s.locked));
     w.close("p:cNvGraphicFramePr");
     nv_pr(w, x, o, s);
     w.close("p:nvGraphicFramePr");
@@ -842,7 +848,7 @@ fn media(w: &mut W, x: &mut Exp, o: &mut Out, id: u32, s: &Shape, m: &deckcraft_
     }
     cnvpr(w, x, o, id, &s2);
     w.open0("p:cNvPicPr");
-    w.empty("a:picLocks", A::new().a("noChangeAspect", "1"));
+    w.empty("a:picLocks", aspect(s));
     w.close("p:cNvPicPr");
     w.open0("p:nvPr");
     if let Some(ph) = &s.ph {
@@ -879,7 +885,9 @@ fn media(w: &mut W, x: &mut Exp, o: &mut Out, id: u32, s: &Shape, m: &deckcraft_
     w.close("p:nvPr");
     w.close("p:nvPicPr");
     let poster = deckcraft_model::style::PictureFill { media: m.poster.unwrap_or_default(), crop: m.crop, ..Default::default() };
-    dml::blip_fill(w, x, o, "p:blipFill", &poster);
+    // A sound clip without a poster shows PowerPoint's way: a speaker icon as its picture. The
+    // reader recognises the icon and gives the clip no poster again (`png::is_stand_in`).
+    dml::blip_fill_or(w, x, o, "p:blipFill", &poster, !m.video);
     let mut s3 = s.clone();
     s3.fill = None;
     sp_pr(w, x, o, &s3, true);
@@ -954,7 +962,7 @@ fn shape_with_id(w: &mut W, x: &mut Exp, o: &mut Out, cx: &mut Ctx, s: &Shape, i
         w.open0("p:nvPicPr");
         cnvpr(w, x, o, id, s);
         w.open0("p:cNvPicPr");
-        w.empty("a:picLocks", A::new().a("noChangeAspect", "1"));
+        w.empty("a:picLocks", aspect(s));
         w.close("p:cNvPicPr");
         w.empty0("p:nvPr");
         w.close("p:nvPicPr");

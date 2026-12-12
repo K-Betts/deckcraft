@@ -31,7 +31,7 @@ impl Session {
                 return self.drag_move(MoveDrag { ids, start, origs, moved, duplicate, enter_text }, p, mods, tol);
             }
             Drag::Resize { id, orig, ids, handle, origs, start } => {
-                let keep_aspect = mods.shift || self.is_picture(id);
+                let keep_aspect = mods.shift || self.keeps_aspect(id);
                 let nx = resize_box(&orig, handle, p - start, keep_aspect, mods.alt);
                 let nx = self.snap_resize(nx, handle, &ids, tol);
                 let sx = if orig.w > 1e-9 { (nx.w / orig.w) * if nx.flip_h != orig.flip_h { -1.0 } else { 1.0 } - 1.0 } else { 0.0 };
@@ -51,8 +51,8 @@ impl Session {
                     let target_nx = if *tid == id {
                         nx
                     } else {
-                        let picture = self.is_picture(*tid);
-                        let (sx, sy) = if picture && matches!(handle, 0 | 2 | 4 | 6) {
+                        let keep = self.keeps_aspect(*tid);
+                        let (sx, sy) = if keep && matches!(handle, 0 | 2 | 4 | 6) {
                             // Use the axis with the larger relative change so an unchanged
                             // dimension cannot cancel shrinking. Preserve each axis's flip.
                             let scale_x = 1.0 + sx;
@@ -68,7 +68,7 @@ impl Session {
                                 hx * sx * o.w / div * if o.flip_h { -1.0 } else { 1.0 },
                                 hy * sy * o.h / div * if o.flip_v { -1.0 } else { 1.0 },
                             );
-                        resize_box(o, handle, Vec2::new(lp.x, lp.y), picture, mods.alt)
+                        resize_box(o, handle, Vec2::new(lp.x, lp.y), keep, mods.alt)
                     };
                     self.set_xfrm(*tid, target_nx)?;
                 }

@@ -268,6 +268,17 @@ fn exit(s: &mut Session, p: &Value) -> Result<Value> {
     editing::exit(s, p)
 }
 
+/// A shape's body properties as they are drawn: its own, then what it inherits from its layout
+/// and master placeholders, then PowerPoint's defaults (a shape's text sits in the middle, a text
+/// box's at the top). The Format Shape pane's Text Box rows show these, so a shape that keeps no
+/// value of its own reads as it looks on the slide.
+pub fn resolved_body(st: &DocState, sh: &Shape) -> deckcraft_model::text::BodyProps {
+    match layout::ctx_for(&st.doc, &st.selection) {
+        Some(ctx) => resolve::body(&ctx, sh),
+        None => sh.text.as_ref().map(|t| t.body.clone()).unwrap_or_default(),
+    }
+}
+
 /// The text body a text selection edits.
 pub fn body_of<'a>(st: &'a DocState, t: &TextSel) -> Option<&'a TextBody> {
     if t.notes {
