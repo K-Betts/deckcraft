@@ -94,7 +94,9 @@ pub(super) fn skills(app: &mut SlideApp) -> Vec<SetSkill> {
     {
         return list.clone();
     }
-    let list = question_bank(app).map(|b| question_set::set_skills(&b)).unwrap_or_default();
+    let mut list = question_bank(app).map(|b| question_set::set_skills(&b)).unwrap_or_default();
+    // Skills are listed by name, not in the order year groups meet them.
+    list.sort_by_cached_key(|k| k.name.to_lowercase());
     app.maths.qpane.skills = Some((fp, list.clone()));
     list
 }
@@ -265,8 +267,7 @@ fn skill_picker(app: &mut SlideApp, ui: &mut Ui, current: &str) -> Option<String
                 hint(ui, &t, "No skill matches. Try fewer words or every strand.");
             }
             for k in hits.iter().take(200) {
-                let label = if k.year.is_empty() { k.name.clone() } else { format!("{}  ({})", k.name, k.year) };
-                if ui.add(egui::Button::selectable(k.key == current, label).truncate()).on_hover_text(&k.key).clicked() {
+                if ui.add(egui::Button::selectable(k.key == current, &k.name).truncate()).on_hover_text(&k.key).clicked() {
                     picked = Some(k.key.clone());
                 }
             }

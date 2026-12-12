@@ -146,6 +146,12 @@ interest. A scheme of work is to follow.
 - **A build with the hub offers no built-in question**, Get Ready included. The hub has nothing for
   Years 7 to 9 yet, so those years have no questions. The built-in bank is still in the code and is
   what a build without the hub (CI, the public site) uses.
+- **By skill, not year group** (owner: "they should just be by skill"): no year buttons or year
+  labels when choosing questions; lists are by skill name. A skill the hub has in both Foundation and
+  Higher is one skill (`hub_bank::one_entry_per_skill`). Year data stays in banks and slides.
+  "From what I just taught" still needs a year, because the curriculum file is organised by year;
+  a hub build opens Get Ready on "Choose each question" unless the teacher has picked otherwise.
+  A scheme of work is to come.
 - **Lost, for the owner to veto:** 13 to 16 questions on one slide (a set holds 12), and
   "+5 questions" in the show for new slides (old practice slides keep it).
 - **Not decided:** whether questions added on the Pi's `/bank/` page or in Manage Questions should

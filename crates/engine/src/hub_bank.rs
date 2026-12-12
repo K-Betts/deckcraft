@@ -20,7 +20,7 @@
 //! carry a strand and a skill, no year. Malformed entries are skipped and counted, never fatal.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -188,15 +188,35 @@ fn template_year(t: &Template) -> String {
     Question { year: t.year.clone(), source: t.source.clone(), ..Question::default() }.year_group()
 }
 
+/// Questions are chosen by skill alone, so a skill the hub teaches in two places (Foundation and
+/// Higher) is one skill: later entries of the same topic and name take the first one's `source`,
+/// which is what names a skill (`Question::skill_key`). Their year is left as it was.
+fn one_entry_per_skill(bank: &mut Bank) {
+    let mut first: HashMap<(String, String), String> = HashMap::new();
+    let entries = bank
+        .templates
+        .iter_mut()
+        .map(|t| (&t.topic, &t.subtopic, &mut t.source))
+        .chain(bank.questions.iter_mut().map(|q| (&q.topic, &q.subtopic, &mut q.source)));
+    for (topic, subtopic, source) in entries {
+        if source.is_empty() || subtopic.trim().is_empty() {
+            continue;
+        }
+        let name = (topic.trim().to_lowercase(), subtopic.trim().to_lowercase());
+        source.clone_from(first.entry(name).or_insert_with(|| source.clone()));
+    }
+}
+
 /// The hub's questions from the importer's files' text: `bank` (`questions.json`), `manifest`
 /// (`manifest.json`) and `exam` (`exam/items/exam/hub.json`), any of which may be missing, and
 /// where the exam pictures are. No built-in question is added. Fails when there is nothing usable at all, or a file is not what it should be.
 pub fn from_parts(bank: Option<&str>, manifest: Option<&str>, exam: Option<&str>, pictures: Pictures) -> Result<HubBank, String> {
-    let (hub, skipped) = match bank.filter(|t| !t.trim().is_empty()) {
+    let (mut hub, skipped) = match bank.filter(|t| !t.trim().is_empty()) {
         Some(text) => parse_lenient(text)?,
         None => (Bank { version: 1, note: String::new(), questions: vec![], templates: vec![] }, 0),
     };
     let from_hub = hub.questions.len() + hub.templates.len();
+    one_entry_per_skill(&mut hub);
     let mut items = match exam.filter(|t| !t.trim().is_empty()) {
         Some(text) => {
             if text.len() > MAX_BYTES {
@@ -263,6 +283,20 @@ mod tests {
             assert!(parse_lenient(text).is_err(), "{text}");
         }
         assert!(from_parts(Some(&bank(vec![])), None, None, Pictures::None).is_err());
+    }
+
+    #[test]
+    fn a_skill_taught_in_two_units_is_one_skill_and_keeps_its_years() {
+        let mut low = template("low", "Y10");
+        low["source"] = json!("Y10 Foundation Autumn B2 Made up · S1 Made up");
+        let mut high = template("high", "Y11");
+        high["source"] = json!("Y11 Higher Autumn B2 Made up · S1 Made up");
+        high["difficulty"] = json!(3);
+        let hub = from_parts(Some(&bank(vec![low, high])), None, None, Pictures::None).unwrap();
+        let skills = crate::cmd::question_set::set_skills(&hub.bank);
+        assert_eq!(skills.len(), 1, "{:?}", skills.iter().map(|s| &s.key).collect::<Vec<_>>());
+        assert_eq!(skills[0].levels, [0, 1, 1, 0]);
+        assert_eq!(hub.bank.templates.iter().map(|t| t.year.as_str()).collect::<Vec<_>>(), ["Y10", "Y11"]);
     }
 
     #[test]

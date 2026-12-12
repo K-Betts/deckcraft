@@ -197,7 +197,7 @@ fn a_teacher_searches_the_skills_chooses_one_and_the_question_is_about_it() {
     h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
     h.run_steps(3);
     assert!(h.query_by_label("Solve 2-step equations").is_some(), "the small step is listed by name");
-    assert!(h.query_by_label_contains("Year 7").is_some(), "with its year group and block");
+    assert!(h.query_by_label_contains("Year 7").is_none() && h.query_by_label_contains("Year group").is_none(), "chosen by skill alone");
     h.query_all_by_label("Choose").next().unwrap().click();
     h.run_steps(3);
     // Back on the Get Ready dialog with the skill chosen for question 1 only.
@@ -215,15 +215,13 @@ fn a_teacher_searches_the_skills_chooses_one_and_the_question_is_about_it() {
 }
 
 #[test]
-fn the_picker_narrows_by_year_and_can_go_back_to_any_skill() {
+fn the_picker_has_no_year_step_and_can_go_back_to_any_skill() {
     let mut h = harness();
     h.state_mut().ui.maths.get_ready_skill = vec![TWO_STEP.into(), String::new(), String::new(), String::new()];
     h.state_mut().run("app.dialog", json!({"id": "chooseSkill", "slot": 1})).unwrap();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Choose the skill for question 2").is_some());
-    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("year".into(), "General".into());
-    h.run_steps(3);
-    assert!(h.query_by_label("Solve 2-step equations").is_none(), "year 7 steps are hidden under General");
+    assert!(h.query_by_label("All").is_none() && h.query_by_label("Y7").is_none() && h.query_by_label("General").is_none(), "no year buttons");
     h.get_by_label("Any skill (no choice)").click();
     h.run_steps(3);
     assert!(h.state().ui.maths.get_ready_skill[1].is_empty());

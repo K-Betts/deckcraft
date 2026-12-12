@@ -240,42 +240,29 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         // Browsing lists hundreds of skills: only the ones in sight are laid out.
         for (i, sk) in found.iter().enumerate() {
             let on = i == sel && (picked || !browsing);
-            let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ROW_H));
-            if !(ui.is_rect_visible(row) || (on && follow)) {
-                ui.allocate_exact_size(row.size(), Sense::hover());
-                continue;
-            }
-            let frame = egui::Frame::new()
-                .fill(if on { t.selected } else { Color32::TRANSPARENT })
-                .corner_radius(theme::radius::CONTROL)
-                .inner_margin(egui::Margin::symmetric(10, 6));
-            let r = frame
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.set_height(ROW_H - 12.0);
-                    // A long name or example is cut off, never allowed to widen the window.
-                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                    ui.label(RichText::new(&sk.name).size(13.5).strong().color(t.text));
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(
-                                [sk.strand.as_str(), sk.year.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · "),
-                            )
-                            .size(11.0)
-                            .color(t.text_faint),
-                        );
-                        ui.add_space(6.0);
-                        example(ui, &sk.example, 12.5, t.text_dim);
-                    });
-                })
-                .response
-                .interact(Sense::click());
-            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &sk.name));
+            // Each row is a box of a fixed size: nothing in it can widen the window.
+            let (row, r) = ui.allocate_exact_size(vec2(ui.available_width().min(WIDTH), ROW_H), Sense::click());
             if on && follow {
                 r.scroll_to_me(None);
             }
+            if ui.is_rect_visible(row) {
+                if on {
+                    ui.painter().rect_filled(row, theme::radius::CONTROL, t.selected);
+                }
+                let inner = row.shrink2(vec2(10.0, 5.0));
+                let mut cell = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+                cell.set_clip_rect(cell.clip_rect().intersect(inner));
+                cell.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                cell.style_mut().interaction.selectable_labels = false;
+                cell.label(RichText::new(&sk.name).size(13.5).strong().color(t.text));
+                cell.horizontal(|ui| {
+                    ui.label(RichText::new(&sk.strand).size(11.0).color(t.text_faint));
+                    ui.add_space(6.0);
+                    example(ui, &sk.example, 12.5, t.text_dim);
+                });
+            }
+            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &sk.name));
             if r.clicked() {
                 chosen = i;
                 picked = true;
