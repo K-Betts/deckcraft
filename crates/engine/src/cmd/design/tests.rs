@@ -498,3 +498,33 @@ fn background_rejects_invalid_index() {
         assert_eq!(s.doc().unwrap().doc.slides[0].background, before);
     }
 }
+
+/// Design ▸ Colors offers colour-blind-safe schemes. They are applied like any other scheme and
+/// are saved as plain theme colours, so PowerPoint opens the deck with the same accents.
+#[test]
+fn colour_blind_safe_colours_apply_and_save_as_theme_colours_in_pptx() {
+    let mut s = Session::with_new();
+    let themes = s.execute("design.themes", &json!({})).unwrap();
+    let safe: Vec<String> = deckcraft_model::theme::colour_safe_color_schemes().into_iter().map(|c| c.name).collect();
+    assert_eq!(themes["colourSafeSchemes"], json!(safe));
+    for name in &safe {
+        assert!(themes["colorSchemes"].as_array().unwrap().iter().any(|n| n == name.as_str()), "{name} is not offered");
+    }
+
+    s.execute("design.colors", &json!({"name": "colour-blind safe"})).unwrap();
+    let want = deckcraft_model::theme::colour_safe_color_schemes().remove(0);
+    let got = scheme(&s);
+    assert_eq!(got.get(SchemeSlot::Accent1).hex(), "0072B2");
+    for slot in deckcraft_color::SchemeSlot::THEME {
+        assert_eq!(got.get(slot), want.get(slot), "{slot:?}");
+    }
+    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label, "Colors");
+
+    let bytes = deckcraft_pptx::export(&s.doc().unwrap().doc).unwrap();
+    let back = deckcraft_pptx::import(&bytes).unwrap();
+    let saved = &back.masters[0].theme.colors;
+    assert_eq!(saved.name, "Colour-Blind Safe", "the built-in name, however it was typed");
+    for slot in deckcraft_color::SchemeSlot::THEME {
+        assert_eq!(saved.get(slot), want.get(slot), "{slot:?} after saving to .pptx");
+    }
+}

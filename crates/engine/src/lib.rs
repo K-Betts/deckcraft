@@ -26,6 +26,7 @@ pub mod keys;
 pub mod latex;
 pub mod links;
 pub mod media_refs;
+pub mod plot;
 pub mod questions;
 pub mod recovery;
 pub mod sample;

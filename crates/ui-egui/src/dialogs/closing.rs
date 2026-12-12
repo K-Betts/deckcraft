@@ -426,4 +426,95 @@ mod tests {
         h.run_steps(4);
         assert!(crate::dialogs::top_dialog(&h.ctx).is_none(), "a presentation without changes needs no question");
     }
+
+    /// An edited presentation, alone in the window, for the close paths below.
+    fn one_unsaved() -> Session {
+        let mut session = Session::new();
+        session.execute("file.new", &json!({})).unwrap();
+        session.execute("file.properties", &json!({"title": "Edited"})).unwrap();
+        assert!(session.active().unwrap().is_dirty(), "the edit is unsaved");
+        session
+    }
+
+    /// The prompt's scope, while one is open.
+    fn asking(h: &egui_kittest::Harness<'static, SlideApp>) -> Option<CloseScope> {
+        crate::dialogs::top_dialog(&h.ctx)?;
+        h.state().dialogs.closing.as_ref().map(|closing| closing.scope)
+    }
+
+    /// #60: Cmd+W (File › Close) asks Save / Don't Save / Cancel before closing an edited
+    /// presentation, as PowerPoint does. Cancel keeps it open with its edits; Don't Save closes it.
+    #[test]
+    fn cmd_w_asks_before_closing_an_edited_presentation() {
+        let mut h = harness(one_unsaved(), Services::default());
+        h.run_steps(2);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+        h.run_steps(4);
+        assert_eq!(asking(&h), Some(CloseScope::Close), "Cmd+W asks first");
+        assert_eq!(h.state().session.documents().len(), 1, "nothing closes before the answer");
+
+        answer(&h, None);
+        h.run_steps(4);
+        assert_eq!(asking(&h), None);
+        assert_eq!(h.state().session.documents().len(), 1, "Cancel keeps the presentation");
+        assert!(h.state().session.active().unwrap().is_dirty(), "with its edits");
+
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::W);
+        h.run_steps(4);
+        assert_eq!(asking(&h), Some(CloseScope::Close), "a second Cmd+W asks again");
+        answer(&h, Some(CloseAnswer::DontSave));
+        h.run_steps(4);
+        assert!(h.state().session.documents().is_empty(), "Don't Save closes it");
+    }
+
+    /// #60: the red close button and Cmd+Q both reach the window as a close request; with an
+    /// edited presentation it is held and the question asked, and the window may close only once
+    /// it is answered. Cmd+Q comes from the app menu `os_window::install_quit_menu` installs,
+    /// whose Quit item sends the same close request through `craft::quit::on_menu_event`.
+    #[test]
+    fn the_close_button_and_cmd_q_hold_the_window_and_ask_first() {
+        let mut h = harness(one_unsaved(), Services::default());
+        h.run_steps(2);
+        assert!(h.state().has_unsaved_changes());
+
+        // Cmd+Q: the menu item asks the main window to close.
+        assert!(craft::quit::on_menu_event(&h.ctx, craft::quit::QUIT_MENU_ID), "the Quit item is ours to answer");
+        h.step();
+        let asked_to_close = |h: &egui_kittest::Harness<'static, SlideApp>| {
+            h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|out| out.commands.contains(&egui::ViewportCommand::Close))
+        };
+        assert!(asked_to_close(&h), "Cmd+Q becomes the main window's close request");
+
+        // The platform turns that request (or a click on the red button) into a close event.
+        for round in 0..2 {
+            h.input_mut().viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
+            h.step();
+            let held =
+                h.output().viewport_output.get(&egui::ViewportId::ROOT).is_some_and(|out| out.commands.contains(&egui::ViewportCommand::CancelClose));
+            assert!(held, "round {round}: the window stays open while work is unsaved");
+            h.run_steps(4);
+            assert_eq!(asking(&h), Some(CloseScope::Quit), "round {round}: the unsaved presentation is asked about");
+            assert!(!h.state().quit_allowed());
+            if round == 0 {
+                answer(&h, None);
+                h.run_steps(4);
+                assert_eq!(asking(&h), None);
+                assert_eq!(h.state().session.documents().len(), 1, "Cancel keeps the window and the presentation");
+                assert!(!h.state().quit_allowed(), "and a later close asks again");
+            }
+        }
+        answer(&h, Some(CloseAnswer::DontSave));
+        h.run_steps(4);
+        assert!(h.state().quit_allowed(), "Don't Save lets the window close");
+    }
+
+    /// #60, web: the tab is held with the browser's own question exactly while a presentation has
+    /// unsaved changes.
+    #[test]
+    fn unsaved_changes_are_what_holds_a_browser_tab() {
+        let app = crate::test_harness::app(Session::with_new(), Services::default());
+        assert!(!app.has_unsaved_changes(), "a new, untouched presentation leaves freely");
+        let app = crate::test_harness::app(one_unsaved(), Services::default());
+        assert!(app.has_unsaved_changes());
+    }
 }
