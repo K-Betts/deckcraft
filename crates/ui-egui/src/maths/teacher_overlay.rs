@@ -59,6 +59,13 @@ pub const PEN_COLOURS: [(&str, Color32); 5] = [
     ("Black", Color32::BLACK),
     ("White", Color32::WHITE),
 ];
+/// A standard slide is this many points tall (7.5 inches, PowerPoint's own unit).
+pub const SLIDE_HEIGHT_PT: f32 = 540.0;
+/// One point on the slide, in the points of [`INK_REFERENCE_HEIGHT`] that ink sizes are given in.
+const SLIDE_PT: f32 = INK_REFERENCE_HEIGHT / SLIDE_HEIGHT_PT;
+/// Pen widths in slide points (1, 1.75 and 3 points on a 540-point slide), so a line is the same
+/// share of the slide on a laptop and a 100-inch board. Medium is about 4 mm on such a board.
+pub const WIDTHS: [(&str, f32); 3] = [("Thin", 1.0 * SLIDE_PT), ("Medium", 1.75 * SLIDE_PT), ("Thick", 3.0 * SLIDE_PT)];
 /// Pens that pupils with red-green colour blindness can still tell apart, from the Okabe–Ito
 /// palette (vermilion, blue, bluish green), in the same order as [`PEN_COLOURS`].
 pub const SAFE_PEN_COLOURS: [(&str, Color32); 5] = [
@@ -68,7 +75,6 @@ pub const SAFE_PEN_COLOURS: [(&str, Color32); 5] = [
     ("Black", Color32::BLACK),
     ("White", Color32::WHITE),
 ];
-pub const WIDTHS: [(&str, f32); 3] = [("Thin", 2.5), ("Medium", 5.0), ("Thick", 9.0)];
 pub const HIGHLIGHT_COLOURS: [(&str, [u8; 3]); 3] = [("Yellow", [255, 235, 0]), ("Cyan", [0, 220, 255]), ("Pink", [255, 80, 200])];
 /// Highlighters from the Okabe–Ito palette, in the same order as [`HIGHLIGHT_COLOURS`].
 pub const SAFE_HIGHLIGHT_COLOURS: [(&str, [u8; 3]); 3] =
@@ -440,6 +446,8 @@ pub struct TeacherOverlay {
     /// The toolbar is laid out as a block of columns (a short, high-density screen): groups start
     /// a new row instead of drawing a divider.
     block_layout: bool,
+    /// The press that put the maths tools chooser away; it does nothing else until it lifts.
+    swallow_press: bool,
 }
 
 impl Default for TeacherOverlay {
@@ -504,6 +512,7 @@ impl Default for TeacherOverlay {
             ink_scale: 1.0,
             palette_len: 0.0,
             block_layout: false,
+            swallow_press: false,
         }
     }
 }
@@ -750,6 +759,9 @@ impl TeacherOverlay {
         self.tool != Tool::Pointer
             || self.whiteboard.is_some()
             || at.is_some_and(|p| self.hit_rects.iter().any(|r| r.expand(6.0).contains(p)) || (self.maths && self.maths_tools_panel.hits(p)))
+            // A tap anywhere while the maths tools chooser is out only puts it away.
+            || (self.maths && self.maths_tools_panel.open)
+            || self.swallow_press
     }
 
     /// Typing goes to the on-screen calculator while the pointer is over it, so the digits and
@@ -868,7 +880,8 @@ impl TeacherOverlay {
         if !matches!(self.draft, Some(Draft::Stroke(_))) {
             self.dwell = None;
         }
-        if palm.is_none() && !grabbed {
+        self.dismiss_chooser_on_tap_outside(&ctx);
+        if palm.is_none() && !grabbed && !self.swallow_press {
             self.pointer_tools(&ctx, &resp, full, hover, origin);
         }
         if matches!(self.tool, Tool::Pen | Tool::Highlighter | Tool::Shape) {
@@ -926,7 +939,9 @@ impl TeacherOverlay {
         }
         self.timers.retain(|t| !dead.contains(&t.id));
         if self.maths {
-            self.maths_tools_panel.anchor = self.palette_rect.zip(self.maths_button_rect).map(|(pal, btn)| popover_anchor(self.edge, pal, btn, 6.0));
+            // Clear of the tab beside a toolbar on the left, so the toolbar can always be put away.
+            let gap = if self.edge == Edge::Left { 44.0 } else { 6.0 };
+            self.maths_tools_panel.anchor = self.palette_rect.zip(self.maths_button_rect).map(|(pal, btn)| popover_anchor(self.edge, pal, btn, gap));
             self.hit_rects.extend(self.maths_tools_panel.ui(&ctx, full, settings));
         }
         if self.maths && self.maths_tools_panel.take_opened() {
@@ -973,6 +988,31 @@ impl TeacherOverlay {
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+    }
+
+    /// A tap on the board while the maths tools chooser is out puts the chooser away, and does
+    /// nothing else: no ink, no page turn. The press is held until the finger lifts.
+    fn dismiss_chooser_on_tap_outside(&mut self, ctx: &egui::Context) {
+        let (pressed, down, released) = ctx.input(|i| {
+            (i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten(), i.pointer.primary_down(), i.pointer.primary_released())
+        });
+        // Held through the frame the finger lifts in, where a click would land.
+        if self.swallow_press && !down && !released && pressed.is_none() {
+            self.swallow_press = false;
+        }
+        let Some(p) = pressed else { return };
+        if !(self.maths && self.maths_tools_panel.open) {
+            return;
+        }
+        let ours = |r: Option<Rect>| r.is_some_and(|r| r.expand(6.0).contains(p));
+        if ours(self.maths_tools_panel.chooser_rect()) || ours(self.palette_rect) || ours(self.options_rect) || self.maths_tools_panel.hits(p) {
+            return;
+        }
+        if self.hit_rects.iter().any(|r| r.expand(6.0).contains(p)) {
+            return;
+        }
+        self.maths_tools_panel.open = false;
+        self.swallow_press = true;
     }
 
     /// Put the toolbar away: just its tab stays on the edge.
@@ -1731,7 +1771,7 @@ fn paint_stroke(p: &Painter, s: &Stroke) {
             // and the sharp turns a round cap so a thick line has no notches. (A highlighter is
             // see-through, so overlapping caps would darken it: it keeps a plain line.)
             let line = smooth(pts);
-            if !s.is_highlight && s.width >= 3.0 {
+            if !s.is_highlight && s.width >= 2.0 {
                 let r = s.width * 0.5;
                 p.circle_filled(line[0], r, s.colour);
                 p.circle_filled(line[line.len() - 1], r, s.colour);
@@ -2479,8 +2519,12 @@ mod tests {
 
     #[test]
     fn pen_widths_are_thin_enough_for_a_big_board() {
-        // At the reference height, "Medium" is well under 1% of the slide: a pen, not a marker.
-        assert!(WIDTHS[1].1 / INK_REFERENCE_HEIGHT < 0.007 && WIDTHS[0].1 < WIDTHS[1].1 && WIDTHS[1].1 < WIDTHS[2].1);
+        // "Medium" is under 0.4% of the slide's height: about 4 mm on a 100-inch board (1.25 m of
+        // picture), a pen rather than a marker. It was 0.62% (7.7 mm) before.
+        let share = |w: f32| w / INK_REFERENCE_HEIGHT;
+        assert!(share(WIDTHS[1].1) < 0.004, "medium is {:.4} of the slide", share(WIDTHS[1].1));
+        assert!((share(WIDTHS[1].1) * SLIDE_HEIGHT_PT - 1.75).abs() < 1e-4, "medium is 1.75 points on a 540-point slide");
+        assert!(WIDTHS[0].1 < WIDTHS[1].1 && WIDTHS[1].1 < WIDTHS[2].1);
     }
 
     #[test]

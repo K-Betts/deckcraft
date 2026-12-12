@@ -241,6 +241,12 @@ impl SlideApp {
         self.print_previews.cleanup();
     }
 
+    /// Whether any open presentation has unsaved changes. The web app holds the browser tab with
+    /// the browser's own "Leave site?" question while this is true (#60).
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.session.documents().iter().any(|doc| doc.is_dirty())
+    }
+
     /// Holds the close request until dirty presentations have passed the closing guard.
     pub fn close_decision(&mut self) -> embed::CloseDecision {
         let dirty: Vec<_> = self.session.documents().iter().filter(|doc| doc.is_dirty()).map(|doc| doc.uid).collect();

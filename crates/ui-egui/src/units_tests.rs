@@ -205,14 +205,18 @@ fn the_format_pane_scales_and_positions_from_the_centre() {
     let scaled = selected_xfrm(h.state());
     assert_eq!(scaled.w, base.w * 0.75, "scale uses the captured base");
     assert_eq!(scaled.h, base.h / 2.0);
-    h.get_by_role_and_label(Role::ComboBox, "From").click();
-    h.run_steps(2);
-    // The ribbon's Center alignment button shares the name; the origin is the list's option.
-    h.get_by_role_and_label(Role::ListBoxOption, "Center").click();
-    h.run_steps(3);
-    assert_eq!(selected_xfrm(h.state()), scaled, "choosing an origin does not move the box");
-    type_into(&mut h, "Horizontal", "3");
-    type_into(&mut h, "Vertical", "2");
+    // PowerPoint gives each position its own From list: Horizontal's first, then Vertical's.
+    assert_eq!(h.query_all_by_role_and_label(Role::ComboBox, "From").count(), 2);
+    for which in 0..2 {
+        h.query_all_by_role_and_label(Role::ComboBox, "From").nth(which).unwrap().click();
+        h.run_steps(2);
+        // The ribbon's Center alignment button shares the name; the origin is the list's option.
+        h.get_by_role_and_label(Role::ListBoxOption, "Center").click();
+        h.run_steps(3);
+        assert_eq!(selected_xfrm(h.state()), scaled, "choosing an origin does not move the box");
+    }
+    type_into(&mut h, "Horizontal position", "3");
+    type_into(&mut h, "Vertical position", "2");
     let x = selected_xfrm(h.state());
     assert_eq!(x.x + x.w / 2.0, 3.0 * 72.0);
     assert_eq!(x.y + x.h / 2.0, 2.0 * 72.0);

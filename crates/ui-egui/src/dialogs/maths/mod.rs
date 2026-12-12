@@ -2,6 +2,7 @@
 //! Question Library, its own Equation dialog, Update) and its additions to Preferences. Upstream's
 //! `dialogs.rs` asks here first: [`title`], [`body`] and the Preferences hooks.
 
+mod diagram;
 mod equation;
 pub(crate) mod exam_library;
 mod exam_question;
@@ -89,6 +90,8 @@ fn title(id: &str) -> Option<&'static str> {
         "chooseSkill" => "Choose a Skill",
         "questionBank" => "Manage Questions",
         "update" => "Update DeckCraft",
+        "numberLine" => "Number Line",
+        "coordinateGrid" => "Coordinate Grid",
         _ => return None,
     })
 }
@@ -130,6 +133,8 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "chooseSkill" => get_ready::choose_skill_dialog(app, ui, d),
         "questionBank" => get_ready::question_bank_dialog(app, ui, d),
         "update" => crate::maths::update_ui::dialog(app, ui),
+        "numberLine" => diagram::number_line_dialog(app, ui, d),
+        "coordinateGrid" => diagram::grid_dialog(app, ui, d),
         _ => true,
     }
 }
