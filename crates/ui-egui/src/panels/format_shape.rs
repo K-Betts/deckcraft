@@ -33,9 +33,6 @@ pub(crate) const TRANSPARENCY_DECIMALS: FieldDecimals = FieldDecimals::Fixed(1);
 #[derive(Default)]
 pub struct FormatPaneState {
     scale_base: HashMap<(u64, u32), (f64, f64)>,
-    /// Lock aspect ratio, per shape; a shape not in the map uses PowerPoint's default (ticked for
-    /// pictures, clear for other shapes).
-    lock_aspect: HashMap<(u64, u32), bool>,
     /// From: Center rather than Top Left Corner, for Horizontal and Vertical position.
     centre_origin: (bool, bool),
 }

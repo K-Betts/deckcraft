@@ -79,6 +79,14 @@ fn lock_aspect_from_the_dialog_scales_height() {
     let width = 4.0 * 72.0;
     assert_eq!(after, (before.0, before.1, width, before.3 * width / before.2, before.4));
     assert!(after.3 > before.3, "typing the width scales the height through the linked gesture");
+    // The tick is the shape's saved Lock aspect ratio, so the dialog opens ticked next time.
+    let saved = h.state().session.active().unwrap().shape(deckcraft_model::ShapeId(id as u32)).unwrap().lock_aspect;
+    assert_eq!(saved, Some(true));
+    h.state_mut().run("shape.sizePosition", json!({})).unwrap();
+    h.run_steps(2);
+    let dialogs = super::inspect(&h.ctx);
+    let dlg = dialogs.as_array().unwrap().iter().find(|dialog| dialog["key"] == "sizePosition").unwrap();
+    assert_eq!(dlg["fields"]["lock"].as_bool(), Some(true));
 }
 
 fn dialog(h: &mut Harness<'_, SlideApp>, method: &str, params: serde_json::Value) {

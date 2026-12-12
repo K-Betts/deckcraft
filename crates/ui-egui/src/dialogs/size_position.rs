@@ -123,6 +123,12 @@ pub(crate) fn finish(app: &mut SlideApp, result: &ParamResult, _host: &mut Dialo
     app.run(
         "shape.sizePosition",
         json!({"x": fields.number("x"), "y": fields.number("y"), "w": fields.number("w"), "h": fields.number("h"), "rot": fields.number("rot"), "lockAspect": false}),
-    )
-    .map(|_| ())
+    )?;
+    // The tick is the shape's saved Lock aspect ratio, as in PowerPoint: a change is kept.
+    let lock = fields.bool("lock").unwrap_or(false);
+    let saved = app.session.active().and_then(|st| st.selected_shapes().first().map(|sh| sh.keeps_aspect()));
+    if saved.is_some_and(|saved| saved != lock) {
+        app.run("shape.lockAspect", json!({"locked": lock}))?;
+    }
+    Ok(())
 }
