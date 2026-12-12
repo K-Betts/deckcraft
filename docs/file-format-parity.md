@@ -30,7 +30,7 @@ PowerPoint opens and saves; Viewer = opens only).
 | TIFF / BMP / GIF slide images | export | n/a | no | Easy (the `image` crate writes them) | none |
 | Animated GIF of the deck | export | n/a | yes (`file.export` format `gif`, Export…, `deckcraft-cli`, MCP `export`) | One frame per slide from the slide renderer; size small/medium/large/extra large or 16–3840 px wide, 0.1–600 s per slide, loop forever or play once, slide range, hidden slides skipped; a 256-colour palette per frame (exact, or NeuQuant above 256 colours). Transitions and build animations are not animated | `crates/engine/src/gif_export.rs` tests (decoded frames, size, delay, loop, hidden slides, hostile params), MCP, CLI and export dialog tests |
 | MP4 / MOV video of the deck | export | n/a | no | Needs timeline render + H.264 encode | none |
-| Print | yes | n/a | no | PR #66 (browser) open | none |
+| Print | yes | n/a | through a PDF | File ▸ Print (⌘P): all, current or a range of slides; full-page slides, notes pages, handouts 1/2/3/4/6/9 per page (3 per page with ruled note lines); paper, orientation, Frame Slides, Color or Grayscale, hidden slides. The desktop opens the PDF in the system PDF viewer, which has the printers; the web downloads it (PR #66, printing straight from the browser, is open upstream). No Pure Black and White | `crates/pdf`, engine and UI tests |
 
 ## Pictures and media inside decks
 

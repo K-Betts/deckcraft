@@ -318,7 +318,11 @@ impl SlideApp {
         match self.run("file.export", params) {
             Ok(_) => {
                 self.open_url(&format!("file:///{}", path.replace('\\', "/").trim_start_matches('/')));
-                self.set_status("Opened the presentation as a PDF to print");
+                self.set_status(if cfg!(target_os = "macos") {
+                    "Opened in your PDF viewer: press ⌘P there to choose the printer and copies"
+                } else {
+                    "Opened in your PDF viewer: press Ctrl+P there to choose the printer and copies"
+                });
                 true
             }
             Err(_) => {

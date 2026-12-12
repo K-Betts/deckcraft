@@ -798,6 +798,7 @@ struct BackstageEdit {
     file_type: Option<&'static str>,
     print_layout: Option<&'static str>,
     print_range: Option<String>,
+    print_grayscale: Option<bool>,
 }
 
 fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
@@ -810,6 +811,13 @@ fn backstage_edit(value: &Value) -> Result<BackstageEdit, String> {
             "page" => edit.page = Some(Page::parse(text).ok_or_else(|| format!("unknown File tab page `{text}`"))?),
             "query" => edit.query = Some(text.to_owned()),
             "printRange" => edit.print_range = Some(text.to_owned()),
+            "printColor" => {
+                edit.print_grayscale = Some(match text {
+                    "color" => false,
+                    "grayscale" => true,
+                    _ => return Err(format!("unknown print color `{text}` (color or grayscale)")),
+                })
+            }
             "exportTask" => {
                 edit.export = Some(match text {
                     "pdf" => ExportTask::Pdf,
@@ -921,6 +929,9 @@ fn set_state_hooks(app: &mut SlideApp, params: &Value) -> Result<(), String> {
             }
             if let Some(range) = edit.print_range {
                 backstage.print_range = range;
+            }
+            if let Some(grayscale) = edit.print_grayscale {
+                backstage.print_grayscale = grayscale;
             }
         }
     }
@@ -1331,5 +1342,13 @@ mod tests {
         harness.run_steps(2);
         assert!(harness.query_by_label(notice).is_some(), "the request ran in the frame");
         Ok(())
+    }
+
+    /// `ui.set {backstage: {printColor}}` sets the Print page's Color/Grayscale choice.
+    #[test]
+    fn print_color_is_set_through_the_backstage() {
+        assert_eq!(backstage_edit(&json!({"printColor": "grayscale"})).map(|e| e.print_grayscale), Ok(Some(true)));
+        assert_eq!(backstage_edit(&json!({"printColor": "color"})).map(|e| e.print_grayscale), Ok(Some(false)));
+        assert!(backstage_edit(&json!({"printColor": "sepia"})).is_err_and(|e| e.contains("color or grayscale")));
     }
 }
