@@ -233,7 +233,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_text_or_shapes,
             tabs
         ),
-        cmd!("format.anchor", "Align Text", ["Home", "Paragraph"], None, "{anchor: top|middle|bottom}", has_text_or_shapes, anchor),
+        cmd!(
+            "format.anchor",
+            "Align Text",
+            ["Home", "Paragraph"],
+            None,
+            "{anchor: top|middle|bottom, centered?: bool (PowerPoint's Top/Middle/Bottom Centered; left out keeps the shape's value)}",
+            has_text_or_shapes,
+            anchor
+        ),
         cmd!(
             "format.direction",
             "Text Direction",
