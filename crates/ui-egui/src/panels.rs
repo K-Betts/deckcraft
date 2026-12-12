@@ -246,3 +246,5 @@ mod thesaurus_tests;
 // PLAN: plan error: panels-w8 must supply panels/format_shape_tests.rs with the moved tests.
 #[cfg(test)]
 mod format_shape_tests;
+#[cfg(test)]
+mod text_box_tests;

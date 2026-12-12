@@ -10,24 +10,33 @@ pub(super) fn render_backdrop(doc: &Presentation, key: BackKey, threads: u16) ->
     deckcraft_render::render_slide_part(doc, key.slide, deckcraft_render::SlidePart::Backdrop, &opts)
 }
 
-/// `top` laid over `back` (both premultiplied RGBA of the same size; `top` alone otherwise).
-fn over(back: &deckcraft_render::Image, top: &deckcraft_render::Image) -> egui::ColorImage {
-    if back.width != top.width || back.height != top.height || back.pixels.len() != top.pixels.len() {
-        return crate::textures::to_color_image(top, false);
+/// Renderer pixels as a texture picture, with projector contrast when `projector` is on (see
+/// [`deckcraft_render::projector_contrast`]).
+pub(super) fn finish(mut img: deckcraft_render::Image, projector: bool) -> egui::ColorImage {
+    if projector {
+        deckcraft_render::projector_contrast(&mut img);
     }
-    let px = back
+    crate::textures::to_color_image(&img, false)
+}
+
+/// `top` laid over `back` (both premultiplied RGBA of the same size; `top` alone otherwise).
+fn over(back: &deckcraft_render::Image, top: deckcraft_render::Image, projector: bool) -> egui::ColorImage {
+    if back.width != top.width || back.height != top.height || back.pixels.len() != top.pixels.len() {
+        return finish(top, projector);
+    }
+    let pixels = back
         .pixels
         .as_chunks::<4>()
         .0
         .iter()
         .zip(top.pixels.as_chunks::<4>().0)
-        .map(|(b, t)| {
+        .flat_map(|(b, t)| {
             let k = 255 - t[3] as u32;
             let mix = |i: usize| (t[i] as u32 + (b[i] as u32 * k + 127) / 255).min(255) as u8;
-            Color32::from_rgba_premultiplied(mix(0), mix(1), mix(2), mix(3))
+            [mix(0), mix(1), mix(2), mix(3)]
         })
         .collect();
-    egui::ColorImage::new([top.width as usize, top.height as usize], px)
+    finish(deckcraft_render::Image { width: top.width, height: top.height, pixels }, projector)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -47,6 +56,7 @@ pub(super) fn render_frame(
     plays: &[TriggerPlay],
     stamps: &[StepStamp],
     backdrop: Option<&deckcraft_render::Image>,
+    projector: bool,
 ) -> egui::ColorImage {
     let f = move |id: ShapeId| {
         let mut st = state_for(&tl, id, step, t, plays, stamps);
@@ -65,8 +75,8 @@ pub(super) fn render_frame(
         ..Default::default()
     };
     match backdrop {
-        Some(back) => over(back, &deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts)),
-        None => crate::textures::to_color_image(&deckcraft_render::render_slide(doc, idx, &opts), false),
+        Some(back) => over(back, deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts), projector),
+        None => finish(deckcraft_render::render_slide(doc, idx, &opts), projector),
     }
 }
 
@@ -86,6 +96,7 @@ pub(super) fn render_overlay(
     threads: u16,
     plays: &[TriggerPlay],
     stamps: &[StepStamp],
+    projector: bool,
 ) -> egui::ColorImage {
     let f = move |id: ShapeId| {
         let mut st = state_for(&tl, id, step, t, plays, stamps);
@@ -103,8 +114,7 @@ pub(super) fn render_overlay(
         threads,
         ..Default::default()
     };
-    let img = deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts);
-    crate::textures::to_color_image(&img, false)
+    finish(deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts), projector)
 }
 
 /// The shapes of slide `idx` to leave out when drawing what is stacked above the lowest of the
@@ -149,13 +159,14 @@ pub(super) fn prefetch_job(
     doc: std::sync::Arc<Presentation>,
     next: usize,
     size: (u32, u32),
+    projector: bool,
 ) -> impl FnOnce(&craft::host::queue::Cancel) -> egui::ColorImage + Send {
     move |_cancel| {
         let hidden = hidden_on_entry(&doc, next);
         // Leave a core for the UI thread; wasm's renderer must remain sequential.
         let threads = if cfg!(target_arch = "wasm32") { 0 } else { render_threads().saturating_sub(1).max(1) };
         let tl = ShowState::timeline(&doc, next);
-        render_frame(&doc, next, tl, 0, 0.0, size, hidden, vec![], &[], threads, &[], &[], None)
+        render_frame(&doc, next, tl, 0, 0.0, size, hidden, vec![], &[], threads, &[], &[], None, projector)
     }
 }
 
@@ -165,6 +176,7 @@ pub(super) fn preview_job(
     doc: std::sync::Arc<Presentation>,
     next: usize,
     size: (u32, u32),
+    projector: bool,
 ) -> impl FnOnce(&craft::host::queue::Cancel) -> egui::ColorImage + Send {
     move |_cancel| {
         // Leave a core for the UI thread; wasm's renderer must remain sequential.
@@ -178,7 +190,7 @@ pub(super) fn preview_job(
             state: Some(&state),
             ..Default::default()
         };
-        crate::textures::to_color_image(&deckcraft_render::render_slide(&doc, next, &opts), false)
+        finish(deckcraft_render::render_slide(&doc, next, &opts), projector)
     }
 }
 
@@ -203,7 +215,7 @@ pub(super) fn quad_mesh(tex: Option<egui::TextureId>, rect: Rect, l: &Layer, col
 }
 
 /// Renders the backgrounds and contents of a transition's two slides once.
-pub(super) fn part_textures(doc: &Presentation, from: Option<usize>, to: usize, size: (u32, u32)) -> [Option<egui::ColorImage>; 4] {
+pub(super) fn part_textures(doc: &Presentation, from: Option<usize>, to: usize, size: (u32, u32), projector: bool) -> [Option<egui::ColorImage>; 4] {
     use deckcraft_render::SlidePart;
     let threads = render_threads();
     let tex = |i: usize, part: SlidePart| {
@@ -211,8 +223,7 @@ pub(super) fn part_textures(doc: &Presentation, from: Option<usize>, to: usize, 
         let state = move |id: ShapeId| deckcraft_render::ShapeState { visible: !hidden.contains(&id), ..Default::default() };
         let opts =
             RenderOpts { scale: size.0 as f64 / doc.slide_size.width.max(1.0), size: Some(size), state: Some(&state), threads, ..Default::default() };
-        let img = deckcraft_render::render_slide_part(doc, i, part, &opts);
-        crate::textures::to_color_image(&img, false)
+        finish(deckcraft_render::render_slide_part(doc, i, part, &opts), projector)
     };
     [
         from.map(|i| tex(i, SlidePart::Backdrop)),

@@ -25,6 +25,9 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
             (Icon::NewSlide, "Practice Questions", "practice"),
             (Icon::NewSlide, "Exam Question", "examQuestion"),
             (Icon::OpenFolder, "Question Library", "examLibrary"),
+            // Drawn as ordinary shapes; with one selected, these open on its settings.
+            (Icon::Ruler, "Number Line", "numberLine"),
+            (Icon::Gridlines, "Coordinate Grid", "coordinateGrid"),
         ] {
             Button::command(CommandRef::with_params("app.dialog", json!({"id": id})))
                 .label(label)
@@ -73,6 +76,10 @@ pub(super) fn view_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
         Stack::new().show(ui, |ui, _| {
             Checkbox::new(Bind::given(app.ui.maths.keep_annotations_on_advance)).command("show.teacherKeep").label("Keep marks on advance").show(ui);
             Button::command(CommandRef::with_params("handwriting.train", json!({"on": true}))).label("Train handwriting…").show(ui);
+        });
+        Stack::new().show(ui, |ui, _| {
+            Checkbox::new(Bind::given(app.ui.maths.colour_safe_pens)).command("show.teacherColourSafe").label("Colour-blind-safe pens").show(ui);
+            Checkbox::new(Bind::given(app.ui.maths.projector_contrast)).command("show.projector").label("Projector contrast").show(ui);
         });
     });
 }
