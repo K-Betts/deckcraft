@@ -266,7 +266,8 @@ fn redrawing_keeps_the_place_settings_and_a_move() {
     let shapes = top_level(&s);
     let i = shapes.iter().position(|x| u64::from(x.id.0) == new).unwrap();
     assert_eq!(i, shapes.len() - 2, "stays under the rectangle drawn after it");
-    assert!(!shapes.iter().any(|x| u64::from(x.id.0) == id), "the old drawing is gone");
+    assert_eq!(new, id, "the same object, redrawn");
+    assert_eq!(shapes.iter().filter(|x| diagram_params(x).is_some()).count(), 1, "the old drawing is gone");
     let (_, params) = diagram_params(&shapes[i]).unwrap();
     assert_eq!((params["min"].as_f64(), params["labelEvery"].as_u64()), (Some(-5.0), Some(5)));
     let now = shapes[i].xfrm.unwrap();
