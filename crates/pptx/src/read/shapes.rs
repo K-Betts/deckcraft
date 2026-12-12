@@ -352,7 +352,9 @@ fn pic(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, e: &El) -> Shape {
             let mut clip = MediaClip {
                 media,
                 video: vf.is_some() || af.is_none(),
-                poster: pf.as_ref().map(|p| p.media),
+                // The speaker icon or blank picture DeckCraft writes for a clip without a poster
+                // is not a poster: the app draws its own glyph instead.
+                poster: pf.as_ref().map(|p| p.media).filter(|id| !imp.media.iter().any(|m| m.id == *id && crate::png::is_stand_in(&m.data))),
                 crop: pf.as_ref().map(|p| p.crop).unwrap_or_default(),
                 volume: 1.0,
                 ..Default::default()
