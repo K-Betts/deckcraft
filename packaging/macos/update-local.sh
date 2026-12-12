@@ -2,6 +2,7 @@
 # Bring the app on this Mac up to date with `main` on GitHub: fetch, fast-forward `main`, then
 # rebuild and reinstall with install-local.sh. Your own branch and uncommitted work are left alone
 # (the update happens in a separate checkout of `main`).
+# Needs craft-fonts beside the main checkout, or CRAFT_FONTS_DIR (local-build.sh).
 #
 # Usage: packaging/macos/update-local.sh [--check]
 #   --check   only say whether a newer version is available

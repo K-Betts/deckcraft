@@ -6,6 +6,7 @@
 # ~/Library/Application Support/DeckCraft/hub, importing them first if needed; DECKCRAFT_HUB_BANK=none
 # leaves them out). Such a copy is for this Mac only, and does not update itself from GitHub:
 # run this script (or update-local.sh) again to update it.
+# A build needs craft-fonts beside the main checkout, or CRAFT_FONTS_DIR (local-build.sh).
 #
 # Usage: packaging/macos/install-local.sh [--skip-build]
 set -euo pipefail

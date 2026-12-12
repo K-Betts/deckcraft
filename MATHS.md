@@ -207,6 +207,9 @@ Insert ▸ Equation while typing puts the equation in the line at the caret (bra
   37 ui-egui tests panic on symbols the bundled fonts carry (`No glyph for "✕"`, `"⌘"`). Fixed on
   this Mac with a link `.claude/worktrees/craft-fonts -> ../../../craft-fonts` (2026-12-09);
   see CLAUDE.md. After adding the link, `cargo clean -p deckcraft-fonts` (cargo keeps the old build).
+- **Local Mac builds stop without craft-fonts** (2026-12-12). `install-local.sh` and
+  `update-local.sh` find the checkout beside the main one (or `CRAFT_FONTS_DIR`) and refuse to
+  build an app without its fonts. Owner to decide if they should only warn instead.
 - `tests::ctrl_word_keys_edit_text` (upstream test) fails on a Mac only: the test presses
   `Modifiers::COMMAND`, which egui reads as Cmd on a Mac, so with PC keys the caret goes to the
   line start instead of moving by word. It passes on GitHub's Linux CI. Not fixed.
