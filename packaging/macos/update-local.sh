@@ -21,6 +21,11 @@ fi
 echo "installed: $INSTALLED   latest on main: $LATEST"
 [ "${1:-}" = "--check" ] && { echo "an update is available; run packaging/macos/update-local.sh"; exit 0; }
 
+# Before the long build: stop now if the fonts are missing, leaving the installed app as it is.
+# shellcheck source=local-build.sh
+. "$ROOT/packaging/macos/local-build.sh"
+craft_fonts_setup "$ROOT"
+
 # Build from a clean checkout of origin/main so the current branch is never touched.
 WT="$(mktemp -d)/deckcraft-main"
 git worktree add -q --detach "$WT" origin/main
@@ -45,8 +50,13 @@ fi
 DEST="${INSTALL_DIR:-/Applications}"
 APP="$CARGO_TARGET_DIR/macos-package/DeckCraft.app"
 [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 1; }
+# Record what was built (--check reads it). package.sh has already signed the app, and a file added
+# after that breaks the seal, so sign the bundle again, as package.sh's last signature did.
+echo "$LATEST" > "$APP/Contents/Resources/.built-from"
+codesign --force --sign "${MACOS_SIGN_IDENTITY:--}" ${MACOS_KEYCHAIN:+--keychain "$MACOS_KEYCHAIN"} \
+  --timestamp=none --options runtime --entitlements "$WT/packaging/macos/entitlements.plist" "$APP"
+codesign --verify --strict --deep "$APP"
 osascript -e 'tell application "DeckCraft" to quit' >/dev/null 2>&1 || true
 rm -rf "$DEST/DeckCraft.app"
 ditto "$APP" "$DEST/DeckCraft.app"
-echo "$LATEST" > "$DEST/DeckCraft.app/Contents/Resources/.built-from"
 echo "updated to $LATEST ($DEST/DeckCraft.app)"

@@ -22,6 +22,9 @@ if [ "${1:-}" != "--skip-build" ]; then
   # shellcheck source=hub-bank.sh
   . "$ROOT/packaging/macos/hub-bank.sh"
   HUB_ROOT="$ROOT" hub_bank_setup
+  # shellcheck source=local-build.sh
+  . "$ROOT/packaging/macos/local-build.sh"
+  craft_fonts_setup "$ROOT"
   "$ROOT/packaging/macos/package.sh" --arch "$ARCH"
 fi
 
