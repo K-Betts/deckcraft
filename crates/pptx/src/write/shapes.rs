@@ -879,7 +879,9 @@ fn media(w: &mut W, x: &mut Exp, o: &mut Out, id: u32, s: &Shape, m: &deckcraft_
     w.close("p:nvPr");
     w.close("p:nvPicPr");
     let poster = deckcraft_model::style::PictureFill { media: m.poster.unwrap_or_default(), crop: m.crop, ..Default::default() };
-    dml::blip_fill(w, x, o, "p:blipFill", &poster);
+    // A sound clip without a poster shows PowerPoint's way: a speaker icon as its picture. The
+    // reader recognises the icon and gives the clip no poster again (`png::is_stand_in`).
+    dml::blip_fill_or(w, x, o, "p:blipFill", &poster, !m.video);
     let mut s3 = s.clone();
     s3.fill = None;
     sp_pr(w, x, o, &s3, true);

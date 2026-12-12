@@ -30,6 +30,11 @@ pub struct MathsUi {
     pub follow_system: bool,
     /// Teacher Mode keeps its marks and revealer when the slide changes.
     pub keep_annotations_on_advance: bool,
+    /// The slide show draws its slides with projector contrast (stronger darks, white whites,
+    /// richer colours) for a washed-out classroom projector. Only the picture changes, never the deck.
+    pub projector_contrast: bool,
+    /// Teacher Mode's pens and highlighters offer colour-blind-safe colours instead of red/green.
+    pub colour_safe_pens: bool,
     /// Upstream community links (Discord, app page, source) in Home, Info and About. Off by
     /// default: a school app does not point staff at another product's chat server.
     pub show_community_links: bool,
@@ -70,6 +75,8 @@ impl Default for MathsUi {
         MathsUi {
             follow_system: true,
             keep_annotations_on_advance: false,
+            projector_contrast: false,
+            colour_safe_pens: false,
             show_community_links: false,
             packs: Default::default(),
             subjects_hint_dismissed: false,
@@ -184,6 +191,8 @@ pub(crate) fn owns(id: &str) -> bool {
                 | "app.dismissSubjectsHint"
                 | "app.communityLinks"
                 | "show.teacherKeep"
+                | "show.projector"
+                | "show.teacherColourSafe"
                 | "handwriting.train"
                 | "handwriting.export"
                 | "handwriting.import"
@@ -230,6 +239,14 @@ impl SlideApp {
             "app.dismissSubjectsHint" => self.ui.maths.subjects_hint_dismissed = true,
             "app.communityLinks" => self.ui.maths.show_community_links = self.flag(p, self.ui.maths.show_community_links),
             "show.teacherKeep" => self.ui.maths.keep_annotations_on_advance = self.flag(p, self.ui.maths.keep_annotations_on_advance),
+            "show.projector" => {
+                self.ui.maths.projector_contrast = self.flag(p, self.ui.maths.projector_contrast);
+                return Ok(serde_json::json!({"on": self.ui.maths.projector_contrast}));
+            }
+            "show.teacherColourSafe" => {
+                self.ui.maths.colour_safe_pens = self.flag(p, self.ui.maths.colour_safe_pens);
+                return Ok(serde_json::json!({"on": self.ui.maths.colour_safe_pens}));
+            }
             "handwriting.train" | "handwriting.export" | "handwriting.import" | "handwriting.delete" => return self.run_handwriting(id, p),
             _ => return Err(format!("unknown UI command `{id}`")),
         }

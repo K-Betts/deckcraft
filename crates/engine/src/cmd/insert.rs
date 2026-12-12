@@ -17,6 +17,7 @@ use crate::{EngineError, Result, Session};
 mod album;
 mod chart;
 mod equation;
+mod function_graph;
 mod links;
 mod picture;
 mod text_fields;
@@ -109,6 +110,8 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         equation::spec(),
         equation::source_spec(),
+        function_graph::spec(),
+        function_graph::source_spec(),
         cmd!("insert.symbol", "Symbol", ["Insert", "Symbols"], None, "{text: character(s)}", has_slide, symbol),
         cmd!(
             "shape.action",

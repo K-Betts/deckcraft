@@ -29,7 +29,7 @@ The rebrand plan (`PLAN-rebrand-full.md`) was moved to the archive folder outsid
 | E3. PowerPoint fidelity | Run `deckcraft-cli fidelity` on more of the owner's real decks (copies only); fix each difference or list it as a known gap. Old Phase 2. | Every deck in the test folder has a difference report; each difference is fixed or listed; the owner confirms in PowerPoint. | Tool built; not run on more decks |
 | E4. iPad and touch | Touch maps to pointer events; Apple Pencil draws on the slide; palm wipe checked on real hardware. Old W2. | The owner draws on the iPad (web app) with Pencil and fingers during a lesson. | Partly built, unchecked on hardware |
 | E5. Live projection | Presenter URL (editable) and viewer URL (read-only live view) through a tiny stateless relay; no slide content stored or logged. Old W3. | The owner edits on the iPad and the board shows the change in real time. | Not started |
-| Later | Editable number lines and coordinate grids as slide shapes; high-contrast projector mode; colour-blind palettes (rest of old Phase 3). | | Not started |
+| Later | Editable number lines and coordinate grids as slide shapes (done, `feat/number-lines-and-grids`); high-contrast projector mode; colour-blind palettes (rest of old Phase 3). | | Partly done. Projector contrast and colour-blind palettes and pens: PR `feat/projector-contrast-palettes` (2026-12-11; owner to check on a real projector) |
 | Later | Sharing with colleagues: signed, notarised `.dmg` (Apple Developer account), app sandbox, `cargo audit`, privacy statement (rest of old Phase 4). | | Not started |
 | Later | Word and Excel: fork WordCraft and GridCraft, repeat E1–E3 for `.docx` and `.xlsx` (old Phase 5). | | Not started |
 
@@ -154,6 +154,21 @@ have a new set of similar questions" (branch `feat/question-set-reroll`).
   an option in the pane. The slide's Reroll button shows while editing, and in the show when the
   pointer moves (like the practice bar), so it does not sit on the board all lesson. A statement
   answer ("x = 3") stands apart from its question; a sum's answer follows "= ".
+
+## Teacher Mode on the web: decisions taken while unattended (2026-12-11, owner to confirm)
+
+Owner reported on the web app: missing maths tools, a side panel that covered the screen and would
+not close, and pen strokes far too thick on the 100-inch TV (branch `fix/web-teacher-mode`).
+
+- **Every maths tool is on to begin with**, on the Mac and the web (it was Ruler and Number line).
+  A browser that saved that old two-tool list without anyone choosing it gets every tool; a list a
+  teacher chose is kept.
+- **Pens are thinner: 1, 1.75 and 3 points on a 540-point slide** (Thin, Medium, Thick; Medium was
+  3.3). Ink was already sized by the slide, not the screen's pixels (measured: the same share of the
+  slide at 1920×1080 and 3840×2160), so the fix is the widths. Medium is about 4 mm on a 100-inch
+  board. Ink saved before keeps its width.
+- **A tap on the board puts the maths tools chooser away** and does nothing else (no ink, no page
+  turn). Choose tools is three across, and the chooser opens clear of the toolbar's tab.
 
 ## Tidy writing: decisions still open (owner)
 

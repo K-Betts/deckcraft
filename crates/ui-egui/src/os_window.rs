@@ -54,6 +54,16 @@ pub fn stable_services_allowed() -> bool {
     stable_services_for(identity())
 }
 
+/// Replaces winit's default macOS app menu with one whose Quit (Cmd+Q) asks about unsaved
+/// presentations first, as PowerPoint does (#60). winit's own Quit ends the process at once, so
+/// edits were lost without a question; this Quit asks the main window to close instead, which runs
+/// the same Save / Don't Save / Cancel prompt as the red close button. Call it once from the eframe
+/// app creator (winit builds its menu before that). Does nothing on other platforms; on error
+/// winit's menu stays and the error is returned for the log.
+pub fn install_quit_menu(ctx: &egui::Context) -> Result<(), String> {
+    craft::menu::mac::install_app_menu(ctx, name_for(identity())).map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
