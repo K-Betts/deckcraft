@@ -522,6 +522,11 @@ SHARED = "storytold/craft-common-actions/.github/workflows/"
 # stable-only environment guard (dry runs and non-release refs bind no environment); the
 # nightly-signer settings scan checks the resolved callee before creating or advancing the branch.
 REVIEWED_STABLE_RELEASE_CALLERS = {"release.yml"}
+# The one reviewed environment binding (this fork): web.yml publishes the web app to GitHub Pages,
+# and actions/deploy-pages deploys into the github-pages environment. That environment holds no
+# secrets and its branch policy (a repository setting) admits only main, so it is no route for
+# nightly-signer. Any other file, name or spelling is still refused.
+REVIEWED_PAGES_BINDING = ("web.yml", "github-pages")
 
 
 def app_workflows():
@@ -691,6 +696,9 @@ def trust_closure_problems(workflows):
             if key not in INSPECTED_KEYS:
                 continue
             if key == "environment":
+                # Block style only, with the reviewed name on the very next line.
+                if (name, value) == (REVIEWED_PAGES_BINDING[0], "") and (number + 1, "name", REVIEWED_PAGES_BINDING[1], False) in entries:
+                    continue
                 problems.append(f"{name} binds an environment directly (line {number})")
                 continue
             if value is None or multiline:
@@ -757,6 +765,11 @@ class NightlySignerBranchTrustClosure(unittest.TestCase):
             "another caller of the signer": {**tree, "extra.yml": "jobs:\n  x:\n    uses: " + SHARED + "nightly-release.yml@" + "a" * 40 + "\n"},
             "a signer caller on a non-main branch or tag ref": {**tree, "nightly-sign.yml": tree["nightly-sign.yml"].replace("nightly-release.yml@main", "nightly-release.yml@v1")},
             "a new stable release caller": {**tree, "extra.yml": "jobs:\n  x:\n    uses: " + SHARED + "release.yml@main\n"},
+            "the Pages environment in another workflow": {**tree, "extra.yml": "jobs:\n  x:\n    runs-on: ubuntu-latest\n    environment:\n      name: github-pages\n"},
+            "another environment in web.yml": {**tree, "web.yml": tree["web.yml"].replace("name: github-pages", "name: release")},
+            "a computed environment name in web.yml": {**tree, "web.yml": tree["web.yml"].replace("name: github-pages", "name: ${{ inputs.target }}")},
+            "a continued environment name in web.yml": {**tree, "web.yml": tree["web.yml"].replace("name: github-pages", "name: github-pages\n        -release")},
+            "a second environment in web.yml": {**tree, "web.yml": tree["web.yml"] + "  other:\n    runs-on: ubuntu-latest\n    environment: release\n"},
             "a stable caller on a branch or tag ref": {**tree, "release.yml": tree["release.yml"].replace(SHARED + "release.yml@main", SHARED + "release.yml@v1")},
         }
         for label, workflows in bad.items():
