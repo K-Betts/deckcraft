@@ -343,3 +343,23 @@ fn dialog_lists_read_and_write_back() {
     assert!(parse_grid_points("2, 3").is_err());
     assert!(parse_grid_points("").unwrap().is_empty());
 }
+
+#[test]
+fn a_vanishingly_small_step_is_refused_not_a_crash() {
+    for p in [json!({"xMin": -5, "xMax": 5, "xStep": 1e-20}), json!({"yMin": -5, "yMax": 5, "yStep": 1e-300})] {
+        assert!(Grid::from_params(&p).is_err(), "{p}");
+    }
+    assert!(NumberLine::from_params(&json!({"min": -5, "max": 5, "step": 1e-30})).is_err());
+}
+
+#[test]
+fn updating_a_diagram_keeps_its_id_so_animations_stay_attached() {
+    let mut s = session();
+    for (cmd, change) in [("insert.numberLine", json!({"max": 8})), ("insert.coordinateGrid", json!({"xMax": 8}))] {
+        let id = s.execute(cmd, &json!({})).unwrap()["id"].as_u64().unwrap();
+        let mut p = change.clone();
+        p["id"] = json!(id);
+        let again = s.execute(cmd, &p).unwrap()["id"].as_u64().unwrap();
+        assert_eq!(again, id, "{cmd}");
+    }
+}

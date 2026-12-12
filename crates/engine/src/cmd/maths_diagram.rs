@@ -190,7 +190,7 @@ impl NumberLine {
             return Err(bad(CMD, "`step` is bigger than the whole line"));
         }
         if n > MAX_TICKS {
-            return Err(bad(CMD, format!("that makes {} ticks; at most {MAX_TICKS} fit (use a bigger step)", n + 1)));
+            return Err(bad(CMD, format!("that makes {} ticks; at most {MAX_TICKS} fit (use a bigger step)", n.saturating_add(1))));
         }
         let arrows = match p.get("arrows").and_then(Value::as_str).unwrap_or("both") {
             "both" => Arrows::Both,
@@ -374,7 +374,7 @@ impl Grid {
 pub fn grid_values(lo: f64, hi: f64, step: f64) -> Vec<f64> {
     let first = (lo / step - 1e-7).ceil() as i64;
     let last = (hi / step + 1e-7).floor() as i64;
-    if last < first || last - first > (MAX_TICKS as i64) * 4 {
+    if last < first || last.saturating_sub(first) > (MAX_TICKS as i64) * 4 {
         // Too many: the caller reports it (a count above the limit).
         return if last < first { vec![] } else { vec![0.0; MAX_TICKS + 1] };
     }
@@ -1119,7 +1119,11 @@ fn place(s: &mut Session, cmd: &'static str, d: Drawing<'_>, old: Option<&Old>) 
         for c in &mut children {
             c.id = ShapeId(doc.alloc_id().ok_or_else(|| bad(cmd, super::NO_ID_SPACE))?);
         }
-        let id = ShapeId(doc.alloc_id().ok_or_else(|| bad(cmd, super::NO_ID_SPACE))?);
+        // A redraw keeps the group's id: animations and links on the slide point at it.
+        let id = match old_id {
+            Some(o) => o,
+            None => ShapeId(doc.alloc_id().ok_or_else(|| bad(cmd, super::NO_ID_SPACE))?),
+        };
         let name = match old_id {
             Some(_) => title.clone(),
             None => {
