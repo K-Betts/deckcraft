@@ -236,7 +236,8 @@ impl Parser {
             Tok::Func(f) => {
                 self.deeper()?;
                 let arg = if matches!(self.peek(), Some(Tok::Open)) {
-                    self.power()?
+                    // Only the bracket: a power after it raises the whole function, sin(x)^2.
+                    self.primary()?
                 } else {
                     let mut a = self.power()?;
                     while matches!(self.peek(), Some(Tok::X | Tok::Const(_))) {
@@ -258,6 +259,13 @@ impl Parser {
 pub fn parse(text: &str) -> Result<Expr, ParseError> {
     if text.chars().count() > MAX_LEN {
         return Err(ParseError("that is too long for a graph".into()));
+    }
+    // Only `y =` or `f(x) =` in front: anything else (`2y = …`, `x = 3`) would draw a different line.
+    if let Some((left, _)) = text.split_once('=') {
+        let left: String = left.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+        if !matches!(left.as_str(), "" | "y" | "f(x)" | "g(x)" | "h(x)") {
+            return Err(ParseError("start with y = (or f(x) =), e.g. y = 2x + 1: make y the subject first".into()));
+        }
     }
     let side = right_side(text);
     if side.trim().is_empty() {
@@ -591,6 +599,26 @@ mod tests {
         assert!(close(f("2^3^2").eval(0.0), 512.0), "powers go right to left");
         assert!(close(f("x/2x").eval(3.0), 4.5), "x/2x is (x/2)·x, as a calculator reads it");
         assert!(close(f("1 - -x").eval(2.0), 3.0));
+    }
+
+    #[test]
+    fn a_power_after_a_bracketed_function_raises_the_whole_function() {
+        assert!(close(f("sin(x)^2").eval(30.0), 0.25));
+        assert!(close(f("cos(x)²").eval(60.0), 0.25));
+        assert!(f("sqrt(x + 1)^2").eval(-3.0).is_nan());
+        assert!(close(f("2sqrt(x)^3").eval(4.0), 16.0));
+        // Without brackets the power belongs to the x, as written.
+        assert!(close(f("sin x^2").eval(10.0), 100f64.to_radians().sin()));
+    }
+
+    #[test]
+    fn only_a_plain_left_side_is_accepted() {
+        for ok in ["y = x", "Y=x", "f(x) = x", "g (x) = x", "= x", "x"] {
+            assert!(parse(ok).is_ok(), "{ok:?}");
+        }
+        for bad in ["2y = x + 4", "x = 3", "y + x = 5", "x^2 = y", "y = x = 2"] {
+            assert!(parse(bad).is_err(), "{bad:?} would draw a different line from the one typed");
+        }
     }
 
     #[test]
