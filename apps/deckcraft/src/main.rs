@@ -441,6 +441,10 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let ctx = &cc.egui_ctx;
             let _ = context.set(ctx.clone());
+            // Cmd+Q asks about unsaved presentations before quitting (#60); winit's menu would not.
+            if let Err(error) = deckcraft_ui_egui::os_window::install_quit_menu(ctx) {
+                log::warn!("app menu: {error}; Cmd+Q will quit without asking about unsaved changes");
+            }
             #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))]
             let window_system = embed::listed_monitors(cc);
             #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly")))]
