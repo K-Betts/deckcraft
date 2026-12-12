@@ -90,12 +90,12 @@ Full status log, one row per landed task: [docs/maths-history.md](docs/maths-his
 - Teacher Mode with maths tools, and Get Ready starters (about 3,700 question templates, Years 7 to 11, in curriculum mode).
 - Equations keep their size, font and colour, and survive a save: a real 54-slide deck came back with all 275 equations unchanged (2026-10-16).
 - Equation dialog with a live preview, and Reveal Step by Step.
-- Exam Question slides and the Question Library, on Insert (Maths pack), on the Mac and the web.
+- Three question entries on Insert (Maths pack): Get Ready Starter, Practice Questions, Exam Questions; see "Three question entries" below.
 - Web build runs in the browser and installs as an offline web app; a private copy runs on a Raspberry Pi behind a staff password.
 - Local Mac install (`packaging/macos/install-local.sh`) with in-app updates.
 - Questions from the Y11 revision hub (2026-12-09/10, branch `feat/hub-question-banks`): baked into
-  a private build, the hub's checked GCSE practice recipes replace the built-in Year 10 and 11
-  questions and its exam bank is the only source of exam questions; see "Revision hub question banks" below.
+  a private build, the hub's checked GCSE practice recipes and its exam bank are the only
+  questions offered (since 2026-12-12); see "Revision hub question banks" below.
 
 ## Revision hub question banks (owner's direction 2026-12-10; first built unattended 2026-12-09)
 
@@ -122,7 +122,7 @@ and all questions baked into the app.
   names the paper (series and year), as attribution.
 - **Removed run-time switches:** Re-import, Use built-in questions, Use revision hub questions
   (and `bank.hubImport`, `bank.useBuiltIn`, `app.reimportQuestions`, `app.useHubQuestions`,
-  `app.useBuiltInQuestions`). Built-in practice templates for Years 7 to 9 stay.
+  `app.useBuiltInQuestions`). Built-in practice templates for Years 7 to 9 stayed until 2026-12-12.
 - **Updates.** A baked copy never installs a published update (which has no hub questions): the
   Update dialog explains and points to `update-local.sh`; checking still works. Owner to decide if
   baked copies should instead update from a private source.
@@ -133,6 +133,23 @@ and all questions baked into the app.
 - **Open for the owner:** Key Stage 3 recipes from the hub; checking the incoming exam recipes; the
   screens and a real baked build have not been looked at on the Mac (binary grows by about 200 MB
   of exam pictures).
+
+## Three question entries (owner, 2026-12-12)
+
+Owner: "use the questions and exam questions from the revision site only"; the public site is of no
+interest. A scheme of work is to follow.
+
+- **Insert** shows Get Ready Starter, Practice Questions and Exam Questions. Practice Questions is
+  the old Questions dialog (with skill browsing, Exam style and One worked example). Exam Questions
+  is the old Question Library with "Insert a random match"; the blank-to-type-into mode is no longer
+  offered (`slide.examQuestion` stays for scripts).
+- **A build with the hub offers no built-in question**, Get Ready included. The hub has nothing for
+  Years 7 to 9 yet, so those years have no questions. The built-in bank is still in the code and is
+  what a build without the hub (CI, the public site) uses.
+- **Lost, for the owner to veto:** 13 to 16 questions on one slide (a set holds 12), and
+  "+5 questions" in the show for new slides (old practice slides keep it).
+- **Not decided:** whether questions added on the Pi's `/bank/` page or in Manage Questions should
+  still be offered. They are, for now.
 
 ## Question sets: decisions taken while unattended (2026-12-10, owner to confirm)
 
@@ -148,7 +165,7 @@ have a new set of similar questions" (branch `feat/question-set-reroll`).
   stay; a new count, columns or title redraws the slide.
 - **Only template questions** (new numbers each time) and none that need a figure can be in a set.
 - **Exam questions**: the pane's Another question keeps the slide's strand, skill and tier.
-- **Practice Questions and Exam Question dialogs stay** for now; the pane may replace them later.
+- **Practice Questions and Exam Question dialogs** were folded into three entries on 2026-12-12 (above).
 - **v2 (owner's flow):** Insert › Questions is a type-a-skill dialog (default 8 questions). Each
   answer is on the slide after its question and appears on a click; the old answers slide stays as
   an option in the pane. The slide's Reroll button shows while editing, and in the show when the

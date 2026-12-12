@@ -581,9 +581,8 @@ pub struct Session {
     composition_settles: u64,
     active_generation: u64,
     text_edit_session: Option<TextEditSession>,
-    /// The Y11 revision hub's questions, when this build has them baked in: its practice questions
-    /// replace the built-in ones for the year groups it covers, and its exam questions are the
-    /// only exam questions (`bank.hubLoad`; see [`hub_bank`]).
+    /// The Y11 revision hub's questions, when this build has them baked in: they are then the only
+    /// practice and exam questions offered (`bank.hubLoad`; see [`hub_bank`]).
     pub hub_bank: Option<std::sync::Arc<hub_bank::HubBank>>,
 }
 

@@ -1,15 +1,13 @@
-//! The maths edition's dialogs (Get Ready, Choose a Skill, Manage Questions, Exam Question, the
-//! Question Library, its own Equation dialog, the Graph dialog, Update) and its additions to Preferences. Upstream's
+//! The maths edition's dialogs (Get Ready, Choose a Skill, Manage Questions, Exam Questions, Practice
+//! Questions, its own Equation dialog, the Graph dialog, Update) and its additions to Preferences. Upstream's
 //! `dialogs.rs` asks here first: [`title`], [`body`] and the Preferences hooks.
 
 mod diagram;
 mod equation;
 pub(crate) mod exam_library;
-mod exam_question;
 pub(crate) mod function_graph;
 mod get_ready;
 pub(crate) mod insert_questions;
-mod practice;
 pub(crate) mod question_pane;
 mod taught;
 
@@ -85,10 +83,8 @@ fn title(id: &str) -> Option<&'static str> {
         "equation" => "Equation",
         function_graph::ID => "Graph of a Function",
         "getReady" => "Get Ready Starter",
-        "examQuestion" => "Exam Question",
-        "examLibrary" => "Question Library",
-        "practice" => "Practice Questions",
-        "insertQuestions" => "Insert Questions",
+        "examQuestion" => "Exam Questions",
+        "insertQuestions" => "Practice Questions",
         "chooseSkill" => "Choose a Skill",
         "questionBank" => "Manage Questions",
         "update" => "Update DeckCraft",
@@ -109,7 +105,7 @@ pub(crate) fn show(app: &mut SlideApp, ctx: &egui::Context) {
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, -40.0))
         .open(&mut open);
-    if d.id == "examLibrary" {
+    if d.id == "examQuestion" && app.hub_exam().is_some() {
         window = window.default_size(vec2(980.0, 640.0)).min_width(940.0).min_height(600.0);
     }
     window.show(ctx, |ui| {
@@ -129,9 +125,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "equation" => equation::equation_dialog(app, ui, d),
         function_graph::ID => function_graph::dialog(app, ui, d),
         "getReady" => get_ready::get_ready_dialog(app, ui, d),
-        "examQuestion" => exam_question::exam_question_dialog(app, ui, d),
-        "examLibrary" => exam_library::dialog(app, ui, d),
-        "practice" => practice::practice_dialog(app, ui, d),
+        "examQuestion" => exam_library::dialog(app, ui, d),
         "insertQuestions" => insert_questions::dialog(app, ui, d),
         "chooseSkill" => get_ready::choose_skill_dialog(app, ui, d),
         "questionBank" => get_ready::question_bank_dialog(app, ui, d),

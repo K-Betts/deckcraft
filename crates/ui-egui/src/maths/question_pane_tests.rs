@@ -45,7 +45,7 @@ fn the_ribbon_opens_the_pane_which_inserts_a_set_on_the_chosen_skill() {
     let before = h.state().session.active().unwrap().doc.slides.len();
     h.state_mut().maths.qpane_choose_for_tests(TWO_STEP);
     h.run_steps(2);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert question set").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert practice questions").click();
     h.run_steps(3);
     assert_eq!(h.state().session.active().unwrap().doc.slides.len(), before + 1);
     let (state, shown) = current(&h);
@@ -82,14 +82,14 @@ fn reroll_all_and_one_are_each_one_undo() {
 
 const MULTIPLE: &str = "Add fractions where one denominator is a multiple of the other";
 
-/// Insert › Questions: the words a teacher types find the skill, and Enter puts in a set of
+/// Insert › Practice Questions: the words a teacher types find the skill, and Enter puts in a set of
 /// eight with each answer after its question.
 #[test]
-fn typing_a_skill_in_insert_questions_and_pressing_enter_inserts_the_set() {
+fn typing_a_skill_in_practice_questions_and_pressing_enter_inserts_the_set() {
     let mut h = harness();
     h.state_mut().run("app.pack", json!({"id": "maths", "on": true})).unwrap();
     h.run_steps(3);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Questions").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Practice Questions").click();
     h.run_steps(3);
     assert_eq!(h.state().maths.dialog.as_ref().map(|d| d.id.as_str()), Some(crate::dialogs::maths::insert_questions::ID));
     let before = h.state().session.active().unwrap().doc.slides.len();

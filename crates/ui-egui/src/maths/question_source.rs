@@ -51,4 +51,4 @@ impl SlideApp {
 
 /// What the exam question dialogs say when this build has no exam questions.
 pub const NO_EXAM_QUESTIONS: &str = "This copy of DeckCraft has no exam questions. They come from the Y11 revision hub and are built into the \
-     school's own copy of the app (see tools/hub-import in DeckCraft's source). You can still insert a blank exam question to type into.";
+     school's own copy of the app (see tools/hub-import in DeckCraft's source).";

@@ -22,13 +22,7 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
             years.push(y);
         }
     }
-    // The Practice Questions dialog opens the picker too, and gets its choices back with the skill.
-    let back_to = d.params.get("return").and_then(Value::as_str).filter(|r| *r == "practice").map(str::to_string);
-    let for_exam = back_to.is_some();
-    let title = match back_to.as_deref() {
-        Some(_) => "Choose the skill to practise".to_string(),
-        None => format!("Choose the skill for question {}", slot + 1),
-    };
+    let title = format!("Choose the skill for question {}", slot + 1);
     ui.label(egui::RichText::new(title).font(theme::bold(14.0)));
     let mut words = d.get("q", "");
     ui.horizontal(|ui| {
@@ -121,19 +115,6 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
         }
         if let Some(key) = chosen.filter(|k| !k.is_empty()) {
             d.fields.insert(format!("pick{slot}"), key);
-        }
-        return false;
-    }
-    if for_exam && (chosen.is_some() || back) {
-        let keep = d.params.get("keep").cloned().unwrap_or_default();
-        *d = Dialog::new(back_to.as_deref().unwrap_or("practice"));
-        if let Some(map) = keep.as_object() {
-            for (k, v) in map {
-                d.fields.insert(k.clone(), v.as_str().unwrap_or_default().to_string());
-            }
-        }
-        if let Some(key) = chosen {
-            d.fields.insert("skill".into(), key);
         }
         return false;
     }

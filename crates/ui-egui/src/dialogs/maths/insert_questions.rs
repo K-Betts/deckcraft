@@ -1,7 +1,8 @@
-//! Insert › Questions: type a skill as you would say it ("add fractions with the same
-//! denominator", or an example such as "1/3 and 1/6"), pick it from the matches, choose how many
-//! questions, and the set goes in, each answer after its question appearing on a click. Two
-//! choices, all from the keyboard: type, ↑/↓, Enter.
+//! Insert › Practice Questions: type a skill as you would say it ("add fractions with the same
+//! denominator", or an example such as "1/3 and 1/6"), or pick one from the list; choose how many
+//! questions, or one worked example, and the slide goes in, each answer after its question
+//! appearing on a click. All from the keyboard: type, ↑/↓, Enter. A set of questions has a Reroll
+//! button on the slide, and the Questions pane beside it fine-tunes it.
 
 use deckcraft_engine::cmd::question_set::{self, SetSkill};
 use deckcraft_engine::latex::{Segment, segments};
@@ -20,12 +21,16 @@ pub(crate) const ID: &str = "insertQuestions";
 /// How many questions can be chosen, and the one chosen first.
 pub(crate) const COUNTS: [usize; 5] = [4, 6, 8, 10, 12];
 const SHOWN: usize = 6;
+const WIDTH: f32 = 460.0;
+/// The height of one skill in the list (its name, and its example with stacked fractions).
+const ROW_H: f32 = 56.0;
 
-/// The skills that fit what was typed, worked out again only when the words change.
-fn matches(app: &mut SlideApp, query: &str) -> Vec<SetSkill> {
+/// The skills that fit what was typed, worked out again only when the words change; with nothing
+/// typed, every skill (of `strand`, when one is chosen), to browse.
+fn matches(app: &mut SlideApp, query: &str, strand: &str) -> Vec<SetSkill> {
     let query = query.trim();
     if query.is_empty() {
-        return vec![];
+        return skills(app).into_iter().filter(|s| strand.is_empty() || s.strand == strand).collect();
     }
     if let Some((q, found)) = &app.maths.qpane.found
         && q == query
@@ -147,12 +152,13 @@ fn field_num(d: &mut Dialog, key: &str, default: usize) -> usize {
 /// Draws the dialog; true when it should close.
 pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let t = Tokens::get(ui.ctx());
-    ui.set_width(460.0);
+    ui.set_width(WIDTH);
     let mut query = d.get("q", "");
     let mut sel = field_num(d, "sel", 0);
     let count = field_num(d, "count", question_set::DEFAULT_COUNT);
 
-    let found = matches(app, &query);
+    let mut strand = d.get("strand", "");
+    let found = matches(app, &query, &strand);
     // ↑ and ↓ move through the matches while the words keep the focus.
     let (up, down, enter) = ui.input_mut(|i| {
         (i.consume_key(egui::Modifiers::NONE, Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, Key::ArrowDown), i.key_pressed(Key::Enter))
@@ -163,6 +169,8 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if up {
         sel = sel.saturating_sub(1);
     }
+    // Keep the chosen row in sight when the keys move it (a mouse scroll is left alone).
+    let follow = down || up;
 
     let edit = ui.add(
         egui::TextEdit::singleline(&mut query)
@@ -179,49 +187,97 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         sel = 0;
         d.fields.remove("level");
     }
-    let found = if edit.changed() { matches(app, &query) } else { found };
-    let sel = sel.min(found.len().saturating_sub(1));
+    let mut found = if edit.changed() { matches(app, &query, &strand) } else { found };
+    let mut sel = sel.min(found.len().saturating_sub(1));
 
     ui.add_space(6.0);
     let mut clicked_go = false;
-    if query.trim().is_empty() {
-        ui.label(RichText::new("Try “expand brackets”, “solve two-step equations” or an example like “1/3 + 1/6”.").size(12.0).color(t.text_dim));
+    let browsing = query.trim().is_empty();
+    if browsing {
+        ui.label(RichText::new("Type a skill (“expand brackets”, or an example like “1/3 + 1/6”), or pick one below.").size(12.0).color(t.text_dim));
+        let mut strands: Vec<String> = vec![];
+        for k in skills(app) {
+            if !strands.contains(&k.strand) {
+                strands.push(k.strand);
+            }
+        }
+        let before = strand.clone();
+        let r = egui::ComboBox::from_id_salt("practice-strand")
+            .selected_text(if strand.is_empty() { "Every strand" } else { strand.as_str() })
+            .width(260.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut strand, String::new(), "Every strand");
+                for s in &strands {
+                    ui.selectable_value(&mut strand, s.clone(), s);
+                }
+            });
+        r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Strand"));
+        if strand != before {
+            sel = 0;
+            d.fields.remove("level");
+            found = matches(app, &query, &strand);
+        }
+        if found.is_empty() {
+            ui.label(RichText::new("There are no practice questions in this copy of DeckCraft.").size(12.0).color(t.text_dim));
+        }
     } else if found.is_empty() {
         ui.label(RichText::new("No skill matches those words. Try fewer, or other words for it.").size(12.0).color(t.text_dim));
     }
     let mut chosen = sel;
-    for (i, sk) in found.iter().enumerate() {
-        let on = i == sel;
-        let frame = egui::Frame::new()
-            .fill(if on { t.selected } else { Color32::TRANSPARENT })
-            .corner_radius(theme::radius::CONTROL)
-            .inner_margin(egui::Margin::symmetric(10, 6));
-        let r = frame
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(&sk.name).size(13.5).strong().color(t.text));
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("{} · {}", sk.strand, sk.year)).size(11.0).color(t.text_faint));
-                    ui.add_space(6.0);
-                    example(ui, &sk.example, 12.5, t.text_dim);
-                });
-            })
-            .response
-            .interact(Sense::click());
-        let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &sk.name));
-        if r.clicked() {
-            chosen = i;
+    egui::ScrollArea::vertical().id_salt("practice-skills").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+        // Browsing lists hundreds of skills: only the ones in sight are laid out.
+        for (i, sk) in found.iter().enumerate() {
+            let on = i == sel;
+            let row = egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), ROW_H));
+            if !(ui.is_rect_visible(row) || (on && follow)) {
+                ui.allocate_exact_size(row.size(), Sense::hover());
+                continue;
+            }
+            let frame = egui::Frame::new()
+                .fill(if on { t.selected } else { Color32::TRANSPARENT })
+                .corner_radius(theme::radius::CONTROL)
+                .inner_margin(egui::Margin::symmetric(10, 6));
+            let r = frame
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_height(ROW_H - 12.0);
+                    // A long name or example is cut off, never allowed to widen the window.
+                    ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    ui.label(RichText::new(&sk.name).size(13.5).strong().color(t.text));
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(
+                                [sk.strand.as_str(), sk.year.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · "),
+                            )
+                            .size(11.0)
+                            .color(t.text_faint),
+                        );
+                        ui.add_space(6.0);
+                        example(ui, &sk.example, 12.5, t.text_dim);
+                    });
+                })
+                .response
+                .interact(Sense::click());
+            let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, on, &sk.name));
+            if on && follow {
+                r.scroll_to_me(None);
+            }
+            if r.clicked() {
+                chosen = i;
+            }
+            if r.double_clicked() {
+                chosen = i;
+                clicked_go = true;
+            }
         }
-        if r.double_clicked() {
-            chosen = i;
-            clicked_go = true;
-        }
-    }
+    });
     let sk = found.get(chosen).cloned();
 
     let mut level = d.get("level", "").parse::<u8>().ok();
     let mut count = count;
+    let mut worked = d.get("example", "") == "1";
     if let Some(sk) = &sk {
         ui.add_space(10.0);
         ui.separator();
@@ -230,12 +286,20 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             ui.label(RichText::new("How many").size(12.5).color(t.text_dim));
             ui.add_space(4.0);
             for n in COUNTS {
-                if ui.add(egui::Button::selectable(count == n, RichText::new(n.to_string()).size(13.0)).min_size(vec2(34.0, 28.0))).clicked() {
+                if ui
+                    .add(egui::Button::selectable(!worked && count == n, RichText::new(n.to_string()).size(13.0)).min_size(vec2(34.0, 28.0)))
+                    .clicked()
+                {
                     count = n;
+                    worked = false;
                 }
             }
+            ui.add_space(6.0);
+            if ui.add(egui::Button::selectable(worked, RichText::new("One worked example").size(13.0)).min_size(vec2(0.0, 28.0))).clicked() {
+                worked = true;
+            }
         });
-        let levels: Vec<u8> = (1u8..=3).filter(|l| sk.levels[usize::from(*l) - 1] > 0).collect();
+        let levels: Vec<u8> = (1u8..=4).filter(|l| sk.levels[usize::from(*l) - 1] > 0).collect();
         if levels.len() > 1 {
             let current = level.filter(|l| levels.contains(l)).unwrap_or_else(|| sk.default_level());
             ui.horizontal(|ui| {
@@ -278,13 +342,19 @@ pub(crate) fn dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if let Some(l) = level {
         d.fields.insert("level".into(), l.to_string());
     }
+    d.fields.insert("strand".into(), strand);
+    d.fields.insert("example".into(), if worked { "1".into() } else { String::new() });
     if let Some(sk) = sk
         && (clicked_go || enter)
     {
         let difficulty =
             level.filter(|l| sk.levels.get(usize::from(*l).wrapping_sub(1)).is_some_and(|n| *n > 0)).unwrap_or_else(|| sk.default_level());
-        let params = json!({"skill": sk.key, "difficulty": difficulty, "count": count, "seed": fresh_seed()});
-        match with_bank(app, params).and_then(|p| app.run("questions.insertSet", p)) {
+        let (command, params) = if worked {
+            ("slide.practice", json!({"mode": "example", "skill": sk.key, "difficulty": difficulty, "seed": fresh_seed()}))
+        } else {
+            ("questions.insertSet", json!({"skill": sk.key, "difficulty": difficulty, "count": count, "seed": fresh_seed()}))
+        };
+        match with_bank(app, params).and_then(|p| app.run(command, p)) {
             Ok(_) => return true,
             Err(e) => {
                 d.fields.insert("error".into(), e);
