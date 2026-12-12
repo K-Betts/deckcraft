@@ -151,10 +151,17 @@ fn base(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, nv: Option<&El>) -> Shape {
             match e.local() {
                 "cNvSpPr" => {
                     s.text_box = e.bool("txBox").unwrap_or(false);
-                    s.locked = e.child("spLocks").is_some_and(is_locked);
+                    let l = e.child("spLocks");
+                    s.locked = l.is_some_and(is_locked);
+                    s.lock_aspect = l.and_then(|l| l.bool("noChangeAspect")).filter(|on| *on);
                 }
                 "cNvPicPr" | "cNvGrpSpPr" | "cNvCxnSpPr" | "cNvGraphicFramePr" => {
-                    s.locked = e.elements().find(|l| l.local().ends_with("Locks")).is_some_and(is_locked);
+                    let l = e.elements().find(|l| l.local().ends_with("Locks"));
+                    s.locked = l.is_some_and(is_locked);
+                    let aspect = l.and_then(|l| l.bool("noChangeAspect")).unwrap_or(false);
+                    // A picture's Lock aspect ratio is on by default, so a picture without it is
+                    // one the user unticked; for other kinds only an explicit lock is kept.
+                    s.lock_aspect = if e.local() == "cNvPicPr" { Some(aspect) } else { aspect.then_some(true) };
                 }
                 "nvPr" => {
                     if let Some(ph) = e.child("ph") {
@@ -352,7 +359,9 @@ fn pic(imp: &mut Imp, part: &Part, ctx: &mut IdCtx, e: &El) -> Shape {
             let mut clip = MediaClip {
                 media,
                 video: vf.is_some() || af.is_none(),
-                poster: pf.as_ref().map(|p| p.media),
+                // The speaker icon or blank picture DeckCraft writes for a clip without a poster
+                // is not a poster: the app draws its own glyph instead.
+                poster: pf.as_ref().map(|p| p.media).filter(|id| !imp.media.iter().any(|m| m.id == *id && crate::png::is_stand_in(&m.data))),
                 crop: pf.as_ref().map(|p| p.crop).unwrap_or_default(),
                 volume: 1.0,
                 ..Default::default()
@@ -545,22 +554,44 @@ fn vml_preview(imp: &mut Imp, part: &Part, spid: &str) -> Option<deckcraft_model
 /// drawing however many objects look it up.
 fn vml_index(pkg: &crate::opc::Package, vml: &str) -> std::collections::HashMap<String, String> {
     let mut out = std::collections::HashMap::new();
-    let Some(doc) = pkg.xml(vml) else { return out };
+    let Some(raw) = pkg.get(vml).filter(|b| b.len() <= crate::opc::MAX_XML_PART) else { return out };
+    let Ok(doc) = crate::xml::parse(&strip_vml_conditionals(raw)) else { return out };
     let rels = pkg.rels(vml);
     let mut shapes = vec![];
     doc.root.find_all("shape", &mut shapes);
     for s in shapes {
-        let Some(id) = s.attr("id") else { continue };
-        if out.contains_key(id) {
-            continue; // the first shape with an id wins, as the old lookup did
-        }
         let Some(img) = s.find("imagedata") else { continue };
         let Some(rid) = img.attr("o:relid").or(img.attr("r:id")) else { continue };
-        if let Some(r) = rels.get(rid).filter(|r| !r.external) {
-            out.insert(id.to_string(), r.target.clone());
+        let Some(r) = rels.get(rid).filter(|r| !r.external) else { continue };
+        // The object's `spid` names either of these; the first shape with an id wins.
+        for id in [s.attr("o:spid"), s.attr("id")].into_iter().flatten().filter(|id| !id.is_empty()) {
+            out.entry(id.to_string()).or_insert_with(|| r.target.clone());
         }
     }
     out
+}
+
+/// A VML part without Office's conditional-comment markers (`<!--[if …]>`, `<![endif]-->`), so the
+/// shapes wrapped in them are parsed (as upstream's reader does).
+fn strip_vml_conditionals(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    let mut changed = false;
+    while let Some(start) = rest.iter().position(|b| *b == b'<') {
+        let (before, tail) = rest.split_at(start);
+        out.extend_from_slice(before);
+        let conditional = [&b"<!--[if"[..], b"<![if", b"<![endif"].iter().any(|m| tail.starts_with(m));
+        if conditional && let Some(end) = tail.iter().position(|b| *b == b'>') {
+            let after = tail.get(end + 1..).unwrap_or_default();
+            rest = after.strip_prefix(b"-->").unwrap_or(after);
+            changed = true;
+        } else {
+            out.push(b'<');
+            rest = tail.get(1..).unwrap_or_default();
+        }
+    }
+    out.extend_from_slice(rest);
+    if changed { std::borrow::Cow::Owned(out) } else { std::borrow::Cow::Borrowed(bytes) }
 }
 
 /// A diagram's data part, without the link to its cached drawing: that link is a slide

@@ -1,18 +1,21 @@
-//! Insert › Question Library: search a skill ("simultaneous equations"), narrow by tier, calculator,
-//! marks, strand and year, and insert a past-paper question on a slide.
+//! Insert › Question Library: browse the Y11 revision hub's exam questions by strand and skill (or
+//! search them: "simultaneous equations"), narrow by tier, calculator and marks, and insert one on
+//! a slide.
 //!
-//! The questions are the teacher's own (see `deckcraft_engine::exam_library`): they stay in the
-//! library folder the teacher chose and are never copied into DeckCraft or into a saved deck other
-//! than as the one question's picture on the slide it was inserted on.
+//! The questions are baked into a school's private build (see `deckcraft_engine::hub_bank`); a
+//! build without them (every public one) says so. Only the one question's picture goes into a deck,
+//! on the slide it was inserted on.
 
 use std::collections::HashMap;
 
 use deckcraft_engine::exam_library::{self, Item, Query};
+use deckcraft_engine::hub_bank::HubBank;
 use egui::{Align, Layout, Ui, vec2};
 use serde_json::json;
 
+use super::Dialog;
 use crate::SlideApp;
-use crate::dialogs::Dialog;
+use crate::maths::question_source::NO_EXAM_QUESTIONS;
 use crate::theme::{self, Tokens};
 
 /// Most questions listed at once; narrowing the search shows the rest.
@@ -25,81 +28,41 @@ const ROW_H: f32 = 124.0;
 const THUMB_W: f32 = 300.0;
 const THUMB_H: f32 = 108.0;
 
-/// What the dialog remembers while DeckCraft is open: the questions read from the folder, the last
-/// search and its results, and the small pictures drawn in the list.
+/// What the dialog remembers while DeckCraft is open: the last search and its results, and the
+/// small pictures drawn in the list.
 #[derive(Default)]
 pub struct LibState {
-    /// The folder the questions were read from.
-    loaded_dir: String,
-    items: Vec<Item>,
-    error: String,
     pub(crate) query: Query,
-    shown_query: Option<(Query, usize, bool)>,
-    /// Names of the question pictures present in the folder.
-    pictures: std::collections::HashSet<String>,
-    /// List the questions that have no picture yet too (they cannot be inserted).
-    include_unpictured: bool,
+    shown_query: Option<(Query, usize)>,
     results: Vec<usize>,
     total: usize,
-    strands: Vec<String>,
-    years: Vec<u32>,
     thumbs: HashMap<String, Option<egui::TextureHandle>>,
     status: String,
     first: bool,
+    opened: bool,
 }
 
 impl LibState {
-    /// Read the folder again when it has changed (or `force`).
-    fn ensure_loaded(&mut self, dir: &str, force: bool) {
-        if dir.trim().is_empty() {
-            *self = LibState { query: std::mem::take(&mut self.query), include_unpictured: self.include_unpictured, ..Default::default() };
-            return;
-        }
-        if !force && self.loaded_dir == dir {
-            return;
-        }
-        let query = std::mem::take(&mut self.query);
-        let include_unpictured = self.include_unpictured;
-        *self = LibState { query, include_unpictured, loaded_dir: dir.to_string(), first: true, ..Default::default() };
-        let crops = format!("{}/derived/exam_crops", dir.trim_end_matches('/'));
-        self.pictures = deckcraft_engine::io::list_files(&crops)
-            .iter()
-            .filter_map(|f| std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()))
-            .collect();
-        match exam_library::load_dir(dir) {
-            Ok(items) => {
-                self.strands = exam_library::strands(&items);
-                self.years = exam_library::years(&items);
-                self.items = items;
-            }
-            Err(e) => self.error = e,
-        }
-    }
-
-    fn refresh_results(&mut self) {
-        let key = (self.query.clone(), self.items.len(), self.include_unpictured);
+    fn refresh_results(&mut self, items: &[Item]) {
+        let key = (self.query.clone(), items.len());
         if self.shown_query.as_ref() == Some(&key) {
             return;
         }
-        let mut all = exam_library::search(&self.items, &self.query, usize::MAX);
-        if !self.include_unpictured {
-            all.retain(|&i| self.items.get(i).is_some_and(|it| self.pictures.contains(&it.crop_name())));
-        }
+        let all = exam_library::search(items, &self.query, usize::MAX);
         self.total = all.len();
         self.results = all.into_iter().take(SHOWN).collect();
         self.shown_query = Some(key);
     }
 
-    /// The small picture of a question, read from the folder the first time it is needed.
-    fn thumb(&mut self, ctx: &egui::Context, dir: &str, item: &Item) -> Option<egui::TextureHandle> {
+    /// The small picture of a question, read the first time it is needed.
+    fn thumb(&mut self, ctx: &egui::Context, hub: &HubBank, item: &Item) -> Option<egui::TextureHandle> {
         if let Some(t) = self.thumbs.get(&item.id) {
             return t.clone();
         }
         if self.thumbs.len() >= MAX_THUMBS {
             self.thumbs.clear();
         }
-        let path = item.crop_path(dir);
-        let read = deckcraft_engine::io::read_file(&path);
+        let read = hub.pictures.get(&item.crop_name());
         if read.as_ref().is_err_and(|e| e == deckcraft_engine::web_files::LOADING) {
             // In the browser the picture is on its way; ask again when it has arrived.
             ctx.request_repaint_after(std::time::Duration::from_millis(200));
@@ -162,60 +125,47 @@ fn chips<T: PartialEq + Clone>(ui: &mut Ui, label: &str, current: &mut Option<T>
     }
 }
 
+/// A combo box of `Any …` and `choices`; true when the choice changed.
+fn combo(ui: &mut Ui, id: &str, any: &str, current: &mut Option<String>, choices: &[String], width: f32) -> bool {
+    let mut changed = false;
+    let text = current.clone().unwrap_or_else(|| any.to_string());
+    let r = egui::ComboBox::from_id_salt(id).selected_text(text).width(width).show_ui(ui, |ui| {
+        if ui.selectable_label(current.is_none(), any).clicked() {
+            *current = None;
+            changed = true;
+        }
+        for c in choices {
+            if ui.selectable_label(current.as_deref() == Some(c.as_str()), c).clicked() {
+                *current = Some(c.clone());
+                changed = true;
+            }
+        }
+    });
+    r.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, any.trim_start_matches("Any ")));
+    changed
+}
+
 pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     let t = Tokens::get(ui.ctx());
     ui.set_min_width(940.0);
     ui.set_min_height(580.0);
-    let mut state = std::mem::take(&mut app.maths.exam_lib);
-    let dir = app.ui.maths.exam_library_dir.clone();
-    state.ensure_loaded(&dir, false);
-
-    // The folder.
-    let mut reload = false;
-    ui.horizontal(|ui| {
-        ui.label("Library folder:");
-        let shown = if dir.is_empty() { "None chosen".to_string() } else { dir.clone() };
-        ui.add(egui::Label::new(egui::RichText::new(shown).color(t.text_dim)).truncate());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if app.can_pick(&crate::PickKind::Folder(String::new())) && ui.button("Choose folder…").clicked() {
-                app.pick_then(crate::PickKind::Folder("library".into()), |app, path| {
-                    if let Some(path) = path {
-                        app.ui.maths.exam_library_dir = path;
-                    }
-                });
-            }
-            if !dir.is_empty() && ui.button("Reload").on_hover_text("Read the folder again").clicked() {
-                reload = true;
-            }
-        });
-    });
-    if reload {
-        state.ensure_loaded(&dir, true);
-    }
-    if dir.is_empty() {
+    let Some(hub) = app.hub_exam() else {
         ui.add_space(10.0);
-        if app.can_pick(&crate::PickKind::Folder(String::new())) {
-            ui.label("Choose the folder that holds your questions (it has items/exam inside it and, for the pictures, derived/exam_crops).");
-        } else {
-            // The browser has no folders: a private copy of the web app is published with the library.
-            ui.label("This copy of DeckCraft has no question library. It is in the Mac app, and in a school's private web copy published from it.");
-        }
-        ui.label(egui::RichText::new("The questions stay in that folder. DeckCraft only reads them.").color(t.text_dim));
-        app.maths.exam_lib = state;
+        ui.label(NO_EXAM_QUESTIONS);
         return close_row(ui);
+    };
+    let mut state = std::mem::take(&mut app.maths.exam_lib);
+    if !state.opened {
+        state.opened = true;
+        state.first = true;
     }
-    if !state.error.is_empty() {
-        ui.add_space(8.0);
-        ui.colored_label(DANGER, &state.error);
-        app.maths.exam_lib = state;
-        return close_row(ui);
-    }
+    ui.add(egui::Label::new(egui::RichText::new(app.question_source_line()).color(t.text_dim)).truncate());
     ui.separator();
 
     // Search and filters.
     let search = ui.add(
         egui::TextEdit::singleline(&mut state.query.text)
-            .hint_text("Search a skill, e.g. simultaneous equations")
+            .hint_text("Search, e.g. simultaneous equations")
             .desired_width(f32::INFINITY)
             .font(theme::font(15.0)),
     );
@@ -224,6 +174,14 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         state.first = false;
     }
     ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        let strands = exam_library::strands(&hub.exam);
+        if combo(ui, "exam-lib-strand", "Any strand", &mut state.query.strand, &strands, 240.0) {
+            state.query.skill = None;
+        }
+        let skills = exam_library::skills(&hub.exam, state.query.strand.as_deref());
+        combo(ui, "exam-lib-skill", "Any skill", &mut state.query.skill, &skills, 340.0);
+    });
     ui.horizontal_wrapped(|ui| {
         chips(ui, "Tier:", &mut state.query.tier, &[("Foundation".to_string(), "Foundation"), ("Higher".to_string(), "Higher")]);
         ui.add_space(12.0);
@@ -242,38 +200,13 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         state.query.min_marks = (lo > 0).then_some(lo);
         state.query.max_marks = (hi > 0).then_some(hi);
         ui.add_space(12.0);
-        let strand_text = state.query.strand.clone().unwrap_or_else(|| "Any strand".into());
-        let combo = egui::ComboBox::from_id_salt("exam-lib-strand").selected_text(strand_text).width(210.0).show_ui(ui, |ui| {
-            if ui.selectable_label(state.query.strand.is_none(), "Any strand").clicked() {
-                state.query.strand = None;
-            }
-            for s in &state.strands.clone() {
-                if ui.selectable_label(state.query.strand.as_deref() == Some(s.as_str()), s).clicked() {
-                    state.query.strand = Some(s.clone());
-                }
-            }
-        });
-        combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Strand"));
-        let year_text = state.query.year.map_or("Any year".to_string(), |y| y.to_string());
-        let combo = egui::ComboBox::from_id_salt("exam-lib-year").selected_text(year_text).width(100.0).show_ui(ui, |ui| {
-            if ui.selectable_label(state.query.year.is_none(), "Any year").clicked() {
-                state.query.year = None;
-            }
-            for y in &state.years.clone() {
-                if ui.selectable_label(state.query.year == Some(*y), y.to_string()).clicked() {
-                    state.query.year = Some(*y);
-                }
-            }
-        });
-        combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Year sat"));
         ui.checkbox(&mut state.query.past_papers_only, "Past papers only");
-        ui.checkbox(&mut state.include_unpictured, "Include questions with no picture yet");
         if ui.small_button("Clear").clicked() {
             state.query = Query::default();
             search.request_focus();
         }
     });
-    state.refresh_results();
+    state.refresh_results(&hub.exam);
     let shown = state.results.len();
     ui.add_space(2.0);
     ui.label(
@@ -290,12 +223,12 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     let mut insert: Option<String> = None;
     egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(380.0).show_rows(ui, ROW_H, shown, |ui, range| {
         for row in range {
-            let Some(item) = state.items.get(state.results[row]).cloned() else { continue };
+            let Some(item) = hub.exam.get(state.results[row]).cloned() else { continue };
             ui.horizontal(|ui| {
                 ui.set_height(ROW_H - 8.0);
                 let (rect, _) = ui.allocate_exact_size(vec2(THUMB_W, THUMB_H), egui::Sense::hover());
                 ui.painter().rect_filled(rect, 4.0, egui::Color32::WHITE);
-                match state.thumb(ui.ctx(), &dir, &item) {
+                match state.thumb(ui.ctx(), &hub, &item) {
                     Some(tex) => {
                         let size = tex.size_vec2();
                         let k = (THUMB_W / size.x).min(THUMB_H / size.y).min(1.0);
@@ -303,13 +236,16 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
                         ui.painter().image(tex.id(), img, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
                     }
                     None => {
-                        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "No picture yet", theme::font(12.0), t.text_faint);
+                        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "Loading the picture…", theme::font(12.0), t.text_faint);
                     }
                 }
                 ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
                 ui.vertical(|ui| {
                     let title = if item.topic.is_empty() { item.strand.clone() } else { item.topic.clone() };
                     ui.label(egui::RichText::new(title).font(theme::bold(14.0)));
+                    if !item.topic.is_empty() && !item.strand.is_empty() {
+                        ui.label(egui::RichText::new(&item.strand).size(12.0).color(t.text_dim));
+                    }
                     let calc = match item.calculator {
                         Some(true) => "Calculator",
                         Some(false) => "Non-calculator",
@@ -321,7 +257,6 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
                             .filter(|s| !s.is_empty())
                             .collect();
                     ui.label(egui::RichText::new(facts.join("  ·  ")).color(t.text_dim));
-                    ui.label(egui::RichText::new(item.source_line()).size(11.5).color(t.text_faint));
                     let has_pic = state.thumbs.get(&item.id).is_some_and(Option::is_some);
                     let b = ui.add_enabled(has_pic, egui::Button::new("Insert on a new slide"));
                     b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has_pic, format!("Insert {}", item.id)));
@@ -334,7 +269,7 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         }
     });
     if let Some(id) = insert {
-        state.status = match app.run("slide.examLibraryQuestion", json!({"dir": dir, "id": id})) {
+        state.status = match app.run("slide.hubExamQuestion", json!({"id": id})) {
             Ok(_) => "Inserted. The answers appear on a click in Slide Show and are in the speaker notes.".to_string(),
             Err(e) => format!("Not inserted: {e}"),
         };

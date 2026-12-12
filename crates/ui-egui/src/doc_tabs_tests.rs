@@ -8,17 +8,12 @@ use super::{Services, SlideApp};
 use crate::Session;
 
 fn harness(decks: usize) -> egui_kittest::Harness<'static, SlideApp> {
-    let mut app = SlideApp::new(Session::with_new(), Services::default());
+    let mut session = Session::with_new();
     for _ in 1..decks {
-        app.session.execute("file.new", &json!({})).unwrap();
+        session.execute("file.new", &json!({})).unwrap();
     }
-    egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(1200.0, 800.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    )
+    let builder = egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0));
+    crate::test_harness::harness_with(session, Services::default(), builder, |_| {})
 }
 
 fn titles(h: &egui_kittest::Harness<'static, SlideApp>) -> Vec<String> {
@@ -70,5 +65,5 @@ fn closing_an_unsaved_tab_asks_first() {
     h.get_by_label(&format!("Close {}", names[0])).click();
     h.run();
     assert_eq!(h.state().session.documents().len(), 2, "nothing closed yet");
-    assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("close"));
+    assert!(crate::dialogs::modal_open(&h.ctx), "the closing question is up");
 }

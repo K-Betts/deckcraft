@@ -9,7 +9,7 @@ use crate::maths::packs;
 use crate::{Services, SlideApp, UiState};
 
 fn app() -> SlideApp {
-    SlideApp::new(Session::with_new(), Services::default())
+    crate::test_harness::app(Session::with_new(), Services::default())
 }
 
 #[test]
@@ -47,13 +47,9 @@ fn every_pack_declares_what_it_contributes() {
 }
 
 fn home_harness() -> egui_kittest::Harness<'static, SlideApp> {
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app(),
-    );
+    let builder = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+    let mut h = crate::test_harness::harness_with(Session::with_new(), Services::default(), builder, |_| {});
+    h.run_steps(2);
     h.state_mut().run("app.home", json!({"on": true})).unwrap();
     h.run_steps(3);
     h

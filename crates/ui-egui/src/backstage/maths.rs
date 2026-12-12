@@ -4,7 +4,6 @@
 use egui::{RichText, Ui, vec2};
 use serde_json::json;
 
-use super::dim;
 use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
@@ -65,6 +64,7 @@ pub(super) fn templates_folder_hint(ui: &mut Ui, query: &str) {
         && let Some(dir) = deckcraft_engine::templates::personal_dir()
     {
         ui.add_space(8.0);
-        dim(ui, &format!("Your own templates: save a presentation here, or use File ▸ Save as Template.   {}", dir.display()));
+        let hint = format!("Your own templates: save a presentation here, or use File ▸ Save as Template.   {}", dir.display());
+        ui.label(RichText::new(hint).color(Tokens::get(ui.ctx()).text_dim));
     }
 }

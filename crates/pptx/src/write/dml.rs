@@ -98,10 +98,16 @@ pub fn fill(w: &mut W, x: &mut Exp, o: &mut Out, f: &Fill) {
 
 /// `a:blipFill` / `p:blipFill`.
 pub fn blip_fill(w: &mut W, x: &mut Exp, o: &mut Out, tag: &str, pf: &PictureFill) {
+    blip_fill_or(w, x, o, tag, pf, false);
+}
+
+/// [`blip_fill`]; when `pf` has no image of its own, `speaker` writes the speaker icon in place of
+/// the transparent placeholder.
+pub fn blip_fill_or(w: &mut W, x: &mut Exp, o: &mut Out, tag: &str, pf: &PictureFill, speaker: bool) {
     // An image that lives outside the package is a linked picture: `a:blip` names it through
     // `r:link`; `r:embed` may only reference a part inside the package.
     let linked = x.media(pf.media).is_some_and(|m| m.data.is_empty() && m.link.is_some());
-    let rid = x.media_rel(o, pf.media, "image").unwrap_or_else(|| x.placeholder_rel(o));
+    let rid = x.media_rel(o, pf.media, "image").unwrap_or_else(|| if speaker { x.speaker_icon_rel(o) } else { x.placeholder_rel(o) });
     w.open(tag, A::new().a("rotWithShape", if pf.upright { "0" } else { "1" }));
     let adj = &pf.adjust;
     let has_kids = pf.alpha.is_some()

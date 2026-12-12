@@ -68,6 +68,8 @@ pub struct Exp<'a> {
     /// The ids in `table_styles`, for checking membership without a scan.
     pub table_style_set: std::collections::HashSet<String>,
     placeholder: Option<String>,
+    /// The speaker icon part, written once for every sound clip without a poster.
+    speaker_icon: Option<String>,
 }
 
 /// A part being written: its name and relationships.
@@ -181,6 +183,20 @@ impl<'a> Exp<'a> {
                 let name = format!("ppt/media/image{}.png", self.n_image);
                 self.pkg.binary(&name, "image/png", crate::png::transparent_1x1());
                 self.placeholder = Some(name.clone());
+                name
+            }
+        };
+        o.rels.add("image", &opc::relative(&o.name, &part), false)
+    }
+    /// The speaker icon picture for a sound clip without a poster (see [`crate::png::speaker_icon`]).
+    pub fn speaker_icon_rel(&mut self, o: &mut Out) -> String {
+        let part = match &self.speaker_icon {
+            Some(p) => p.clone(),
+            None => {
+                self.n_image += 1;
+                let name = format!("ppt/media/image{}.png", self.n_image);
+                self.pkg.binary(&name, "image/png", crate::png::speaker_icon());
+                self.speaker_icon = Some(name.clone());
                 name
             }
         };
@@ -560,6 +576,7 @@ pub fn export(p: &Presentation, main_ct: &str) -> Result<Vec<u8>, PptxError> {
         table_styles: vec![],
         table_style_set: Default::default(),
         placeholder: None,
+        speaker_icon: None,
     };
     for (i, s) in p.slides.iter().enumerate() {
         x.slide_parts.insert(s.id, format!("ppt/slides/slide{}.xml", i + 1));
@@ -813,9 +830,8 @@ fn slide_xml(x: &mut Exp, o: &mut Out, s: &Slide, comment_rel: Option<&str>) -> 
     if let Some(t) = &s.transition {
         timing::transition(&mut w, x, o, t);
     }
-    if !s.animations.is_empty() {
-        timing::timing(&mut w, x, &s.animations, &s.shapes, &ids);
-    }
+    // Writes nothing when the slide has no animations and no media playback options.
+    timing::timing(&mut w, x, &s.animations, &s.shapes, &ids);
     slide_ext_list(&mut w, s.raw_ext.as_deref(), comment_rel);
     w.close("p:sld");
     w.finish()
@@ -1150,8 +1166,10 @@ fn presentation_xml(x: &mut Exp, o: &mut Out, masters: &[(u64, String)], notes: 
         w.close("p:custShowLst");
     }
     cust_data(&mut w, x, o, &p.tags);
-    let dts = if p.default_text_style.is_empty() { defaults::default_text_style() } else { p.default_text_style.clone() };
-    dml::list_style(&mut w, x, o, "p:defaultTextStyle", &dts);
+    // An empty style stays empty: filling it in would add formatting the deck never had.
+    if !p.default_text_style.is_empty() {
+        dml::list_style(&mut w, x, o, "p:defaultTextStyle", &p.default_text_style);
+    }
     let sections = section_slides(p);
     let raw = p.raw_ext.as_deref().filter(|r| !r.trim().is_empty());
     if !sections.is_empty() || raw.is_some() {

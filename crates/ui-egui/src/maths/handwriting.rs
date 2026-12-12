@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 use super::handwriting_ui::{Page, Training};
 use super::ink_profile::{Guide, Profile};
 use crate::dialogs::maths::{pick_text, take_text};
-use crate::{PickKind, SlideApp};
+use craft::host::Picked;
+
+use crate::SlideApp;
 
 /// Keeps the stored profile: `Some(text)` writes it, `None` removes it.
 pub type KeepFn = Box<dyn FnMut(Option<&str>) -> Result<(), String>>;
@@ -203,25 +205,14 @@ impl SlideApp {
         if profile.is_empty() {
             return Err("There is no handwriting to export yet.".into());
         }
-        let text = profile.to_json();
-        let bytes = text.clone().into_bytes();
-        let asked = self.pick_then(PickKind::Save(EXPORT_NAME.into()), move |app, path| {
-            let Some(path) = path else { return };
-            let wrote = match app.services.write.as_mut() {
-                Some(write) => write(&path, text.as_bytes()),
-                None => Err("this window cannot write files".into()),
-            };
-            match wrote {
-                Ok(()) => app.handwriting_says("Handwriting exported.".into(), false),
-                Err(e) => app.handwriting_says(format!("The export failed: {e}"), true),
-            }
+        let bytes = profile.to_json().into_bytes();
+        let request = craft::host::PickRequest::save("handwriting").filter("Handwriting profile", &["json"]).file_name(EXPORT_NAME);
+        self.save_then(request, bytes, |app, picked| match picked {
+            Picked::Saved { .. } => app.handwriting_says("Handwriting exported.".into(), false),
+            Picked::Downloaded(name) => app.handwriting_says(format!("{name} is in your downloads."), false),
+            Picked::Failed(e) | Picked::Unavailable(e) => app.handwriting_says(format!("The export failed: {e}"), true),
+            _ => {}
         });
-        if asked {
-            return Ok(());
-        }
-        let Some(download) = self.services.download.as_mut() else { return Err("This window cannot save files.".into()) };
-        download(EXPORT_NAME, &bytes);
-        self.handwriting_says(format!("{EXPORT_NAME} is in your downloads."), false);
         Ok(())
     }
 
@@ -230,16 +221,11 @@ impl SlideApp {
         if self.maths.handwriting.is_locked() {
             return Err(LOCKED.into());
         }
-        if !crate::dialogs::maths::can_pick_text(self) {
-            return Err("This window cannot open files.".into());
-        }
         self.set_handwriting_training(true);
         if let Some(t) = self.maths.training.as_mut() {
             t.page = Page::Symbols;
         }
-        if let Some(text) = pick_text(self, PURPOSE) {
-            self.offer_handwriting_import(text);
-        }
+        pick_text(self, PURPOSE);
         Ok(())
     }
 

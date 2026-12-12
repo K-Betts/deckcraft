@@ -205,3 +205,40 @@ fn display_equation_fallback_follows_the_equation_alignment() {
     let (_, right) = branches(&deck_with_display_equation(Some("right")));
     assert!(right.contains(r#"algn="r""#), "{right}");
 }
+
+/// What the equation editor writes for a typed equation: OMML plus its plain stand-in text.
+fn deck_with_typed_equation(linear: &str) -> deckcraft_model::Presentation {
+    use deckcraft_engine::equation;
+    let parsed = equation::parse(linear);
+    let mut p = deck_with_equation();
+    let run = p.slides[0].shapes[0].text.as_ref().expect("text").paragraphs[0].runs[0].clone();
+    let run = Run { text: equation::to_plain(&parsed), kind: RunKind::Math { omml: equation::to_omml_sized(&parsed, Some(28.0)) }, ..run };
+    if let Some(s) = p.slides.first_mut()
+        && let Some(sh) = std::sync::Arc::make_mut(s).shapes.first_mut()
+        && let Some(t) = sh.text.as_mut()
+    {
+        t.paragraphs[0].runs = vec![run];
+    }
+    p
+}
+
+fn fallback_text(xml: &str) -> String {
+    let (_, fb) = xml.split_once("<mc:Fallback>").expect("fallback branch");
+    let mut out = String::new();
+    for piece in fb.split("<a:t>").skip(1) {
+        out.push_str(piece.split("</a:t>").next().unwrap_or(""));
+    }
+    out
+}
+
+#[test]
+fn equation_stand_in_text_survives_open_and_save() {
+    for linear in ["x=(-b±sqrt(b^2-4ac))/(2a)", "x^2+y^2=r^2", "sqrt(2)/3", "a_n=a_1+(n-1)d"] {
+        let fresh = deckcraft_pptx::export(&deck_with_typed_equation(linear)).expect("export");
+        let reopened = deckcraft_pptx::import(&fresh).expect("import");
+        let saved = deckcraft_pptx::export(&reopened).expect("export again");
+        let (a, b) = (fallback_text(&slide_xml(&fresh)), fallback_text(&slide_xml(&saved)));
+        assert!(!a.is_empty());
+        assert_eq!(a, b, "stand-in for {linear} changed on a round trip");
+    }
+}

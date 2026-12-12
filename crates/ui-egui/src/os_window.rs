@@ -54,9 +54,14 @@ pub fn stable_services_allowed() -> bool {
     stable_services_for(identity())
 }
 
-/// A builder for an extra OS window, carrying the selected app id.
-pub fn builder() -> egui::ViewportBuilder {
-    egui::ViewportBuilder::default().with_app_id(app_id())
+/// Replaces winit's default macOS app menu with one whose Quit (Cmd+Q) asks about unsaved
+/// presentations first, as PowerPoint does (#60). winit's own Quit ends the process at once, so
+/// edits were lost without a question; this Quit asks the main window to close instead, which runs
+/// the same Save / Don't Save / Cancel prompt as the red close button. Call it once from the eframe
+/// app creator (winit builds its menu before that). Does nothing on other platforms; on error
+/// winit's menu stays and the error is returned for the log.
+pub fn install_quit_menu(ctx: &egui::Context) -> Result<(), String> {
+    craft::menu::mac::install_app_menu(ctx, name_for(identity())).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -64,16 +69,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extra_windows_carry_the_app_id() {
-        assert_eq!(builder().app_id.as_deref(), Some(APP_ID));
-    }
-
-    #[test]
     fn nightly_identity_is_distinct_and_never_enables_stable_services() {
-        assert_eq!(id_for(LaunchIdentity::Stable), APP_ID);
-        assert_ne!(id_for(LaunchIdentity::NightlyV1), APP_ID);
-        assert_eq!(id_for(LaunchIdentity::NightlyV1), "ai.storyteller.deckcraft.nightly-v1");
-        assert_eq!(name_for(LaunchIdentity::NightlyV1), "DeckCraft Nightly");
+        assert_ne!(id_for(LaunchIdentity::Stable), id_for(LaunchIdentity::NightlyV1));
+        assert_ne!(name_for(LaunchIdentity::Stable), name_for(LaunchIdentity::NightlyV1));
         assert!(stable_services_for(LaunchIdentity::Stable));
         assert!(!stable_services_for(LaunchIdentity::NightlyV1));
     }

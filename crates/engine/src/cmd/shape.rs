@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::{
     CommandSpec, NO_ID_SPACE, bad, bool_or, bool_param, cmd, color_param, color_value, edit_geometry, edit_shapes, f64_param, has_selection,
-    has_slide, id_param, ok, opt_usize_param, str_param, targets, usize_param, with_param, xfrm_of,
+    has_slide, id_param, ok, opt_usize_param, require_any, str_param, targets, usize_param, with_param, xfrm_of,
 };
 use crate::{Result, Session};
 
@@ -19,12 +19,18 @@ mod freeform;
 mod picture;
 mod size;
 
+#[cfg(test)]
+mod lock_aspect_tests;
+
 pub(crate) use appearance::gradient_param;
 pub use appearance::quick_style_for;
 use appearance::{adjust, change, effects, fill, line, picture_props, quick_style, smooth_corners};
 pub use freeform::freeform_path;
 use freeform::{connect, freeform, ink_to_shape, sites};
-use picture::{crop, media_options, picture_adjust, picture_change, picture_reset};
+use picture::{
+    can_crop, crop, crop_aspect, crop_edges, crop_fit, crop_mode, crop_pan, crop_reset, crop_scale, media_options, picture_adjust, picture_change,
+    picture_reset,
+};
 use size::{clamp_pos, clamp_side, flip, rotate, size_position};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -34,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Connect Shapes",
             [],
             None,
-            "{from: shape id, to: shape id, fromSite?, toSite?: site index (default: the closest pair), id?: existing line to glue (else a new connector), preset?: straightConnector1|bentConnector3|curvedConnector3} → {id}",
+            "{from: shape id, to: shape id, fromSite?, toSite?: site index (default: with neither given, the sites facing each other along the dominant direction between the shapes, a tie to the lower index; with one given, the closest site of the other shape; a box has 0 top, 1 left, 2 bottom, 3 right; shape.sites lists them), id?: existing line to glue (else a new connector), preset?: straightConnector1|bentConnector3|curvedConnector3} → {id}",
             has_slide,
             connect
         ),
@@ -112,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shape Outline",
             ["Shape Format", "Shape Styles"],
             None,
-            "{color?, none?, width?: pt, dash?: solid|dot|dash|lgDash|dashDot|sysDot|sysDash, cap?: flat|round|square, join?: round|bevel|miter, compound?: single|double|thickThin|thinThick|triple, head?: none|triangle|stealth|diamond|oval|arrow, tail?, headSize?: sm|med|lg, tailSize?, reset?, ids?}; a group also formats its members",
+            "{color?, none?, width?: pt, dash?: solid|dot|dash|lgDash|dashDot|sysDot|sysDash, cap?: flat|round|square, join?: round|bevel|miter, compound?: single|double|thickThin|thinThick|triple, head?: none|triangle|stealth|diamond|oval|arrow, tail?, headSize?: sm|med|lg, tailSize?, reset?, ids?} (at least one key); a group also formats its members",
             has_selection,
             line
         ),
@@ -121,7 +127,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Shape Effects",
             ["Shape Format", "Shape Styles"],
             None,
-            "{shadow?: none|outer|inner|perspective|{color, blur, dist, dir}, glow?: none|{color, radius}, softEdges?: pt, reflection?: none|tight|half|full, bevel?: none|circle|…, threeD?: {camera?: preset, rotX?, rotY?, rotZ?: deg, z?: pt, bevelTop?, bevelBottom?: none|circle|…, bevelTopW?, bevelTopH?, bevelBottomW?, bevelBottomH?, depth?, contour?: pt, material?, lighting?, reset?: true}, shadowProps?: {color?, transparency?: 0..1, size?: 0.01..2 (1 = 100%), blur?: pt, dist?: pt, dir?: deg}, glowProps?: {color?, transparency?, radius?: pt}, reflectionProps?: {transparency?, size?: 0..1, dist?: pt, blur?: pt}, reset?, ids?} (the *Props keys adjust the current effect, adding a default one when there is none)",
+            "{shadow?: none|outer|inner|perspective|{color, blur, dist, dir}, glow?: none|{color, radius}, softEdges?: pt, reflection?: none|tight|half|full, bevel?: none|circle|…, threeD?: {camera?: preset, rotX?, rotY?, rotZ?: deg, z?: pt, bevelTop?, bevelBottom?: none|circle|…, bevelTopW?, bevelTopH?, bevelBottomW?, bevelBottomH?, depth?, contour?: pt, material?, lighting?, reset?: true}, shadowProps?: {color?, transparency?: 0..1, size?: 0.01..2 (1 = 100%), blur?: pt, dist?: pt, dir?: deg}, glowProps?: {color?, transparency?, radius?: pt}, reflectionProps?: {transparency?, size?: 0..1, dist?: pt, blur?: pt}, reset?, ids?} (at least one key) (the *Props keys adjust the current effect, adding a default one when there is none)",
             has_selection,
             effects
         ),
@@ -135,7 +141,15 @@ pub fn specs() -> Vec<CommandSpec> {
             quick_style
         ),
         cmd!("shape.rename", "Rename", ["Selection Pane"], None, "{name, id?}", has_selection, rename),
-        cmd!("shape.altText", "Alt Text", ["Shape Format", "Accessibility"], None, "{text, decorative?: bool, ids?}", has_selection, alt_text),
+        cmd!(
+            "shape.altText",
+            "Alt Text",
+            ["Shape Format", "Accessibility"],
+            None,
+            "{text?: string, decorative?: bool, ids?}",
+            has_selection,
+            alt_text
+        ),
         cmd!("shape.visible", "Show/Hide", ["Selection Pane"], None, "{visible?: bool, ids?}", has_selection, visible),
         cmd!(
             "shape.lock",
@@ -145,6 +159,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{locked?: bool (default: toggle), ids?} (a group locks or unlocks with everything in it)",
             has_selection,
             lock
+        ),
+        cmd!(
+            "shape.lockAspect",
+            "Lock aspect ratio",
+            ["Shape Format", "Size"],
+            None,
+            "{locked?: bool (default: toggle), ids?} (saved with the shape; corner handles then keep its proportions)",
+            has_selection,
+            lock_aspect
         ),
         cmd!("shape.setDefault", "Set as Default Shape", [], None, "{}", has_selection, set_default),
         cmd!(
@@ -157,11 +180,74 @@ pub fn specs() -> Vec<CommandSpec> {
             crop
         ),
         cmd!(
+            noundo "picture.cropMode",
+            "Crop",
+            ["Picture Format", "Size"],
+            None,
+            "{on?: bool (default: toggle)} (crop mode on the selected picture: black crop handles on its frame, the cropped-away part dimmed; drag a handle to crop, drag inside to move the picture, drag its round corners to scale it. Enter, Escape, a click elsewhere or Crop again end it; everything done in it is one undo step)",
+            can_crop,
+            crop_mode
+        ),
+        cmd!(
+            "picture.cropEdges",
+            "Crop Edges",
+            ["Picture Format", "Size"],
+            None,
+            "{left?, top?, right?, bottom?: points cut from that edge of the frame (negative adds space past the picture), ids?} (the picture stays where it is)",
+            has_selection,
+            crop_edges
+        ),
+        cmd!(
+            "picture.cropPan",
+            "Move Picture in Crop",
+            ["Picture Format", "Size"],
+            None,
+            "{dx?, dy?: points, ids?} (moves the picture under its crop frame)",
+            has_selection,
+            crop_pan
+        ),
+        cmd!(
+            "picture.cropScale",
+            "Scale Picture in Crop",
+            ["Picture Format", "Size"],
+            None,
+            "{by: factor, ids?} (scales the picture under its crop frame, about the frame's centre)",
+            has_selection,
+            crop_scale
+        ),
+        cmd!(
+            "picture.cropAspect",
+            "Crop to Aspect Ratio",
+            ["Picture Format", "Size", "Crop"],
+            None,
+            "{ratio: width ÷ height (1 square, 1.3333 for 4:3, 1.7778 for 16:9), ids?} (the largest frame of that shape inside the picture, centred)",
+            has_selection,
+            crop_aspect
+        ),
+        cmd!(
+            "picture.cropFit",
+            "Fill or Fit",
+            ["Picture Format", "Size", "Crop"],
+            None,
+            "{mode: fill|fit, ids?} (fill: the picture covers the frame, cropping what overflows; fit: the whole picture fits inside the frame)",
+            has_selection,
+            crop_fit
+        ),
+        cmd!(
+            "picture.cropReset",
+            "Reset Crop",
+            ["Picture Format", "Size", "Crop"],
+            None,
+            "{ids?} (takes the crop off: the frame grows or shrinks to the whole picture, which stays where it is)",
+            has_selection,
+            crop_reset
+        ),
+        cmd!(
             "picture.adjust",
             "Corrections",
             ["Picture Format", "Adjust"],
             None,
-            "{brightness?: -1..1, contrast?: -1..1, saturation?: 0..4, grayscale?: bool, transparency?: 0..1, reset?: bool, ids?}",
+            "{brightness?: -1..1, contrast?: -1..1, saturation?: 0..4, grayscale?: bool, transparency?: 0..1, reset?: bool, ids?} (at least one key)",
             has_selection,
             picture_adjust
         ),
@@ -350,10 +436,12 @@ fn rename(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn alt_text(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = str_param(p, "text").unwrap_or("").to_string();
+    let text = str_param(p, "text");
     let deco = bool_param(p, "decorative");
     edit_shapes(s, p, "shape.altText", |sh| {
-        sh.descr = text.clone();
+        if let Some(text) = text {
+            sh.descr = text.to_owned();
+        }
         if let Some(d) = deco {
             sh.decorative = d;
         }
@@ -396,6 +484,16 @@ fn lock(s: &mut Session, p: &Value) -> Result<Value> {
     edit_shapes(s, p, "shape.lock", |sh| {
         let to = v.unwrap_or(!sh.locked);
         set_locked(sh, to, 0);
+        Ok(())
+    })
+}
+
+/// Lock aspect ratio (Format Shape > Size), saved with the shape as PowerPoint's `noChangeAspect`.
+fn lock_aspect(s: &mut Session, p: &Value) -> Result<Value> {
+    let v = bool_param(p, "locked");
+    edit_shapes(s, p, "shape.lockAspect", |sh| {
+        let to = v.unwrap_or(!sh.keeps_aspect());
+        sh.lock_aspect = Some(to);
         Ok(())
     })
 }

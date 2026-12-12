@@ -1,5 +1,6 @@
 # Where DeckCraft falls short of PowerPoint
 
+> **Last reviewed:** 2026-10-30 · **Last updated:** 2026-11-03 · **Change:** minor (English and German interface, #15; previous: trivial (run alternate language and reflection transforms survive saves; reused slide contents scale to the destination, picker thumbnails remain a gap; previous: trivial (locked No Fill and no-outline click-through regression coverage added; No Fill hit-testing follows resolved fill instead of the presence of a style (#1621); scores unchanged))) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 > **Last reviewed:** 2026-10-30 · **Last updated:** 2026-11-09 · **Change:** minor (legacy `.ppt` import landed; its entry lists what it leaves out; previous: trivial (workflow-breaking regression fixed: Ctrl+C/X/V use the system clipboard again; #1414 to re-test on Windows; previous: trivial, run alternate language and reflection transforms survive saves; reused slide contents scale to the destination, picker thumbnails remain a gap; previous: trivial (locked No Fill and no-outline click-through regression coverage added; No Fill hit-testing follows resolved fill instead of the presence of a style (#1621); scores unchanged))) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
 Every known shortfall, one entry each, ranked by how much it stops someone who presents with
@@ -21,8 +22,8 @@ revision history.
 | 2 | Data loss and crashes on common paths (#60, #40, #59) | Stability | B | 6–12 | this file |
 | 3 | PPTX round trip drops media playback options (#74) | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 4 | SVG pictures don't render (EMF/WMF do) | File format | B | 4–8 | [file-format-parity.md](file-format-parity.md) |
-| 5 | No localization: English only | Localization | B (infra + 5 languages) | 55–90 | [localization-parity.md](localization-parity.md) |
-| 6 | No printing | Feature | B | 5–8 | [file-format-parity.md](file-format-parity.md) |
+| 5 | Localization: English and German only | Localization | B (4 more languages) | 45–80 | [localization-parity.md](localization-parity.md) |
+| 6 | Printing goes through a PDF viewer (no direct print dialog) | Feature | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 7 | Fonts: only Regular, Bold and Italic faces (#69) | Feature | B | 3–5 | [ui-parity.md](ui-parity.md) |
 | 8 | Image paste fails on Windows (#1414); Linux not re-checked | Feature | B | 2–4 | [ui-parity.md](ui-parity.md) |
 | 9 | Presenter view isn't placed on the second display | Hardware | B | 3–5 | [slideshow-parity.md](slideshow-parity.md) |
@@ -35,10 +36,14 @@ revision history.
 
 ## Stability
 
-### Close discards an edited presentation without asking (#60)
-- **Evidence:** issue #60 is open; quitting prompts, `file.close` doesn't. PR #75 was closed without merging.
-- **Impact:** silent data loss on a common path. The worst kind of bug for a presentation app.
-- **Estimate:** 0.5–1 h (a new prompt and its tests, since #75 was not merged). **Beta blocker.**
+### Close discards an edited presentation without asking (#60): fixed in the maths fork
+- **Evidence:** issue #60 is closed upstream: File › Close, Cmd+W, a tab's close button and the window's
+  close button ask Save / Don't Save / Cancel. Two paths still lost edits: on macOS, Cmd+Q went through
+  winit's default app menu, which quits without asking the app, and the web app let a tab close or
+  reload with no question. The maths fork installs craft-menu's minimal app menu (its Quit asks the
+  window to close, so the same question runs) and holds the tab with `craft_quit::web::hold_leave`.
+- **Impact:** was silent data loss on a common path.
+- **Estimate:** done (tests in `crates/ui-egui/src/dialogs/closing.rs`).
 
 ### Startup crashes on some Windows GPUs (#40, #59)
 - **Evidence:** #59 (Intel UHD, access violation in `igvk64.dll` during Vulkan enumeration), #40
@@ -48,7 +53,7 @@ revision history.
 - **Estimate:** 4–8 h (backend probing outside the process or a safe-mode fallback, a software
   renderer path). Needs a tester with the hardware. **Beta blocker.**
 
-### Soak testing has no memory or timing budgets
+### Soak memory budgets run in CI on Linux only
 - **Evidence:** `crates/engine/src/soak_tests.rs` runs seeded random command sequences over a
   ~100-slide deck (validity, selection, undo/redo exactness, bounded undo, save/reopen in both
   formats every 100 steps); `DECKCRAFT_SOAK_STEPS` runs it long. It found a chart `clamp` panic
@@ -56,15 +61,13 @@ revision history.
   seeded random clicks, drags, keys (plain, Ctrl, Shift), typing and scrolling over the sample
   deck, checking document validity, bounded undo/journal/thumbnail/texture caches, zero caught
   command and render panics (`Session::panics_caught`, `deckcraft_render::panics_caught`) and a
-  mean frame under 250 ms; 4 × 3000-action runs are clean.
-- **Impact:** long-session crash rate is sampled in CI; RSS is not measured directly.
-- **Estimate:** 1–2 h (RSS sampling per platform).
-
-### A control-server timing test may fail under load
-- **Evidence:** `silent_refused_peers_do_not_delay_the_next_refusal` in
-  `apps/deckcraft/src/control_server.rs` asserts that a refusal arrives in under 1 s, so it can
-  fail on a busy machine although the server behaves correctly.
-- **Estimate:** under 1 h (a looser bound or a logical clock).
+  mean frame under 250 ms; 4 × 3000-action runs are clean. Both soaks also sample resident memory
+  (`memory-stats`: `/proc` on Linux, `GetProcessMemoryInfo` on Windows, Mach task info on macOS)
+  after a quarter of the run and fail if it then grows by more than 256 MiB.
+- **Impact:** long-session crash rate is sampled in CI; the RSS budget is only exercised on Linux
+  (`ci.yml`), and the Windows and macOS code paths have never run in CI. The engine soak has no
+  wall-time budget.
+- **Estimate:** 1 h (a Windows and macOS test job; a timing budget).
 
 ## File formats
 
@@ -141,10 +144,12 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Impact:** large PDFs; blurry when zoomed or printed.
 - **Estimate:** 5–8 h (vector paths, fills and text through the PDF writer). **Beta blocker.**
 
-### No printing
-- **Evidence:** checklist row "Print" is missing; PR #66 (browser print) is open.
-- **Impact:** handouts and speaker notes are printed in many workplaces.
-- **Estimate:** 5–8 h (print through the PDF path and each OS's print dialog). **Beta blocker.**
+### Printing goes through a PDF viewer
+- **Evidence:** File ▸ Print has PowerPoint's choices (slides, notes pages, handouts 1–9, Frame
+  Slides, Color/Grayscale) and writes a PDF; the desktop opens it in the system PDF viewer, where the
+  user presses Print again, and the web downloads it. PR #66 (browser print) is open.
+- **Impact:** one extra step; Pure Black and White isn't offered.
+- **Estimate:** 2–4 h (each OS's print dialog straight from the app).
 
 ### No video export; the animated GIF has no transitions or builds
 - **Evidence:** checklist row "Export video (MP4) / animated GIF" is partial: `file.export` writes
@@ -301,8 +306,7 @@ agile encryption), ink to text and math beyond Ink to Shape (6–10 h), 3-D mode
 
 Detail in [ui-parity.md](ui-parity.md).
 
-- **No native macOS menu bar.** `menus::menu_tree()` exists but nothing installs it. 3–5 h. **Beta
-  blocker.**
+- **No native macOS menu bar.** 3–5 h. **Beta blocker.**
 - **Format Shape pane thinner than PowerPoint's** (Fill/Line/Effects/Size/Text Box pages, picture
   and texture options, 3-D). 6–10 h. **Beta blocker.**
 - **File tab depth** (#76 landed the Backstage): no online templates, cloud places, printer
@@ -338,9 +342,11 @@ Detail in [hardware-parity.md](hardware-parity.md).
 
 Detail in [localization-parity.md](localization-parity.md).
 
-- **English only, no string catalog** (#15, #30; Ukrainian PR #34 open). PowerPoint for Mac ships
-  26 languages. Infrastructure 8–14 h, then 3–16 h per language plus native review. Beta needs the
-  infrastructure and at least Simplified Chinese, Spanish, French, German and Japanese (~30–45 h).
+- **English and German only** (#15, #30; Ukrainian PR #34 open). The interface reads the shared
+  craft-i18n catalogs and follows the system language; German covers the ribbon, menus, palette,
+  status bar, File tab, dialogs and panes. PowerPoint for Mac ships 26 languages: 3–16 h per
+  language plus native review. Beta needs at least Simplified Chinese, Spanish, French and Japanese
+  as well (~25–40 h).
 - **Hangul in the interface needs an installed Korean font** (#101). craft-fonts has no Korean face
   (Noto CJK is excluded by the asset policy), so the web build draws Korean file names, notes and
   outline text as boxes; desktop borrows Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK.
@@ -374,6 +380,8 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-10-26 | trivial | The engine and UI soaks fail if resident memory grows by more than 256 MiB after warm-up (through `memory-stats`: Linux, Windows and macOS; only Linux runs in CI) |
+| 2026-10-30 | trivial | Chart titles wrap and clip to their reserved area while leaving a positive minimum plot height; line-count checks tolerate font metrics |
 | 2026-11-02 | trivial | Run alternate-language metadata now survives native and PPTX saves; UI and proofing gaps remain; scores unchanged |
 | 2026-11-02 | trivial | PPTX reflection geometry is retained through native and PPTX resaves; no rendering parity claim |
 | 2026-11-02 | trivial | Reused slide geometry and content scale to the destination; picker thumbnails remain the reuse gap |

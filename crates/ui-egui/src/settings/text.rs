@@ -1,7 +1,8 @@
 //! The three settings as JSON text, for hosts with no settings folder (the browser keeps them in
 //! local storage). Reading is as defensive as for the files: anything unusable gives `None`.
 
-use super::{MAX_BYTES, Prefs, UiState};
+use super::maths::MAX_BYTES;
+use super::{Prefs, UiState};
 use crate::maths::maths_tools::MathsToolsSettings;
 
 fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Option<T> {

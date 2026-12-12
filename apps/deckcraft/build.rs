@@ -5,12 +5,17 @@
 //! cross-compile from macOS or Linux still links, unless `DECKCRAFT_REQUIRE_WINRES=1` turns it
 //! into an error (for release builds).
 //!
+//! `DECKCRAFT_HUB_BANK=<folder>` bakes the Y11 revision hub's questions into a private build
+//! (`build_hub.rs`); unset, the app has none.
+//!
 //! `DECKCRAFT_BUILD_CHANNEL=nightly-v1` selects the Nightly flavor: `cfg(deckcraft_nightly_v1)`,
 //! the deeper nightly icon, `ProductName "DeckCraft Nightly"` and the exact prepared
 //! `DECKCRAFT_VERSION` as ProductVersion (the Launcher checks ProductVersion, not FileVersion).
 
 #[path = "src/build_channel.rs"]
 mod build_channel;
+#[path = "build_hub.rs"]
+mod build_hub;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -44,6 +49,7 @@ fn main() {
         std::env::var("CARGO_PKG_VERSION").unwrap_or_default()
     };
     println!("cargo:rustc-env=DECKCRAFT_BUILT_VERSION={built_version}");
+    build_hub::bake(&std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default()));
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

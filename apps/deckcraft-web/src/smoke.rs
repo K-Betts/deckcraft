@@ -42,17 +42,13 @@ fn step(app: &mut SlideApp, name: &str) -> Result<String, String> {
     match name {
         "home" => Ok(String::new()),
         "getReady" | "examQuestion" | "examLibrary" => {
-            app.dialog = None;
+            app.maths.dialog = None;
             app.run("app.pack", json!({"id": "maths", "on": true}))?;
             app.run("app.dialog", json!({"id": name}))?;
-            Ok(if name == "examLibrary" {
-                format!(" (library {})", if app.ui.maths.exam_library_dir.is_empty() { "none" } else { "published" })
-            } else {
-                String::new()
-            })
+            Ok(if name == "examLibrary" { format!(" (exam questions {})", app.hub_exam().map_or(0, |h| h.exam.len())) } else { String::new() })
         }
         "template" => {
-            app.dialog = None;
+            app.maths.dialog = None;
             let own = deckcraft_engine::templates::personal();
             match own.first() {
                 Some(t) => {
@@ -63,6 +59,8 @@ fn step(app: &mut SlideApp, name: &str) -> Result<String, String> {
             }
         }
         "teacher" => {
+            // With Presenter View on, the board must still stay in this tab (checked by the next step).
+            app.run("show.presenter", json!({"on": true}))?;
             app.run("show.teacher", json!({"on": true}))?;
             Ok(String::new())
         }

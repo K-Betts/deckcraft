@@ -33,7 +33,7 @@ upstream bug; when merging, check whether upstream fixed it too and keep only on
 | Fork module | What it holds | Reached from (hook) |
 | --- | --- | --- |
 | `ui-egui/src/maths/` | Calculator, Teacher Mode overlay, maths tools, subject packs, Drive and update screens, equation drawing, and their tests | `pub mod maths;` in `lib.rs` |
-| `ui-egui/src/maths/app.rs` | `MathsUi` (saved settings), `MathsApp` (running state), `MathsServices` (host services), the fork's UI commands (`run_maths`), Teacher Mode on/off, Save format default, follow-the-computer appearance, `is_compact` | `UiState::maths` (`#[serde(flatten)]`, so `ui.json` keeps its keys), `SlideApp::maths`, `Services::maths`; `UiState` is in `state.rs`, `Services` in `services.rs`, `SlideApp` in `lib.rs`; `id if crate::maths::app::owns(id)` in `app/commands.rs`; `maths_quit_if_asked`, `poll_maths` in `app.rs` (`logic`), `follow_system_theme` in `app/frame.rs` |
+| `ui-egui/src/maths/app.rs` | `MathsUi` (saved settings), `MathsApp` (running state), `MathsServices` (host services), the fork's UI commands (`run_maths`), Teacher Mode on/off, Save format default, follow-the-computer appearance, `is_compact` | `UiState::maths` (`#[serde(flatten)]`, so `ui.json` keeps its keys), `SlideApp::maths`, `Services::maths`; `UiState` is in `state.rs`, `Services` in `services.rs`, `SlideApp` in `lib.rs`; `id if crate::maths::app::owns(id)` in `app/commands.rs`; `maths_quit_if_asked`, `poll_maths(ctx)` in `app.rs` (`logic`), `follow_system_theme` in `app/frame.rs` |
 | `ui-egui/src/maths/{handwriting,handwriting_ui}.rs` | The handwriting profile (saving, export, import, delete) and the "Train my handwriting" screen | `maths::handwriting_ui::show` before the show and editor in `ui_inner` (`app.rs`); the `handwriting.*` entries in `UI_COMMANDS` (`lib.rs`); "Train My Handwriting…" in the View menu (`menus.rs`); the `handwriting` file purpose in `app/files.rs`, `open_dialog` (`apps/deckcraft/src/main.rs`) and `open_async` plus `Services::maths` (`apps/deckcraft-web/src/web.rs`); `Action::TrainHandwriting` in `show/teacher.rs`; for Tidy writing (`maths/teacher_overlay/tidy.rs`), `TidyReady` and `Action::TidyWriting` in `show/teacher.rs` |
 | `ui-egui/src/maths/logging.rs` | Slow-frame and AutoRecover logging | `note_frame_time` in `app.rs`, `save_recovery_logged` in `app/frame.rs` |
 | `ui-egui/src/maths/appearance.rs` | The Appearance drop-down (Match this computer, Light, Dark) | Preferences and File ▸ Account |
@@ -69,6 +69,10 @@ upstream bug; when merging, check whether upstream fixed it too and keep only on
 - `ui-egui/src/app/commands.rs`: `app.dialog` passes its params to the dialog (Choose a Skill uses `slot`). Inline.
 - `apps/deckcraft/src/main.rs`: `questions` and `curriculum` file filters in the open dialog. Inline.
 - `apps/deckcraft-cli/src/help.rs`: help pages for `fidelity`, `bank`, `curriculum` (data, in the help table's order). Inline.
+- `engine/src/cmd.rs`: `pub mod question_set;` and `question_set::specs()` (hooks; the Questions pane's commands).
+- `ui-egui/src/panels.rs`: the `questions` task pane: its title word and the arm calling `dialogs::maths::question_pane::question_pane` (hooks).
+- `ui-egui/src/canvas.rs`: one call after the GIF buttons, `maths::reroll_overlay::editor`, drawing the Reroll button on a question set slide (hook).
+- `ui-egui/src/show/practice.rs` (fork file): the show's Reroll button on a question set.
 
 ### Teacher Mode and maths tools
 - `ui-egui/src/show.rs`: `Show::teacher`, `on_slide_change`. `show/keys.rs`: calculator keys are not show shortcuts (`handle_keys`); Cmd+P/Cmd+L give way to Teacher Mode; E clears and Cmd+Z undoes its ink. `show/ui.rs` (`draw_bars`) and `show/zoom.rs` (`reading_bar_hit`): the show toolbar hides. Inline (keys) and hooks.
@@ -93,6 +97,8 @@ upstream bug; when merging, check whether upstream fixed it too and keep only on
 - `engine/src/spell.rs`: equations are not spell-checked (with a test). Inline.
 - `engine/src/cmd/text.rs` (the spec's description) and `cmd/text/caret.rs` (`set`, `math_runs`): `text.set {maths}` turns `$…$` into equations. Inline; `apps/deckcraft-cli/tests/it/cli.rs` follows its description.
 - `ui-egui/src/canvas/input.rs` (`pointer`): double-clicking an equation opens the Equation dialog. Inline.
+- `ui-egui/src/canvas/tool.rs` (`release`): an equation double-clicked inside a line of text keeps the text selection when the Equation dialog opens, so Update changes just that equation. Inline.
+- `model/src/edit.rs` (`word_at`, `math_at`): a double-click on an equation in a line selects the whole equation. Inline.
 - `ui-egui/src/dialogs/equation.rs`: upstream's own Equation dialog is kept but unreachable (`maths::body` answers `equation` first), so a merge can take upstream's version untouched.
 
 ### Fonts
@@ -122,6 +128,7 @@ upstream bug; when merging, check whether upstream fixed it too and keep only on
 
 ### Updates and Google Drive
 - `ui-egui/src/services.rs` (`Services::maths`), `app.rs` (`poll_maths`, `maths_quit_if_asked`); `UI_COMMANDS` rows `app.updates`, `update.*`, `app.drive`, `drive.*` in `lib.rs`.
+- Ask AI: `UI_COMMANDS` rows `ai.*` and the `Cmd+Shift+A` chord in `app/catalog.rs`; the `askAi` task pane's title and body in `panels.rs`; engine `DocState::merge_undo_since` in `engine/src/lib.rs`; `("ai", Exempt)` in `xtask/src/layers.rs`.
 - `ui-egui/src/status.rs`: the update chip. Hook. `backstage/info.rs`: Drive section on Account. Hook.
 - `apps/deckcraft/Cargo.toml`: `deckcraft-drive`, `deckcraft-update`. Inline.
 - **Upstream's own updater stays switched off.** Upstream's `craft-update` (`dialogs/updates_ui.rs`, `UPDATE_APP` in `lib.rs`) asks `storytold/deckcraft` for releases. The fork keeps its own (`crates/update`, `K-Betts/deckcraft` releases, `docs/updating.md`): `apps/deckcraft/src/main.rs` no longer calls `enable_update_checks()`, Help ▸ Check for Updates… (`app.checkUpdates` in `app/commands.rs`) runs `check_updates_now` (`maths/update_ui.rs`), and `updates_ui::request_check` is marked unused. The start-up `craft_update::self_update::finish` call is left in place: it only acts when craft-update relaunches the app, which never happens here.

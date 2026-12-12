@@ -3,8 +3,8 @@
 use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
+use super::{Dialog, buttons, check};
 use crate::SlideApp;
-use crate::dialogs::{Dialog, buttons, check};
 use crate::theme::{self, Tokens};
 
 /// The skill picker: search the small steps (by name, topic, keyword or year), narrow by year
@@ -22,11 +22,10 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
             years.push(y);
         }
     }
-    // The Exam Question dialog opens the picker too, and gets its choices back with the skill.
-    let back_to = d.params.get("return").and_then(Value::as_str).filter(|r| matches!(*r, "examQuestion" | "practice")).map(str::to_string);
+    // The Practice Questions dialog opens the picker too, and gets its choices back with the skill.
+    let back_to = d.params.get("return").and_then(Value::as_str).filter(|r| *r == "practice").map(str::to_string);
     let for_exam = back_to.is_some();
     let title = match back_to.as_deref() {
-        Some("examQuestion") => "Choose the skill for the exam question".to_string(),
         Some(_) => "Choose the skill to practise".to_string(),
         None => format!("Choose the skill for question {}", slot + 1),
     };
@@ -127,7 +126,7 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
     }
     if for_exam && (chosen.is_some() || back) {
         let keep = d.params.get("keep").cloned().unwrap_or_default();
-        *d = Dialog::new(back_to.as_deref().unwrap_or("examQuestion"));
+        *d = Dialog::new(back_to.as_deref().unwrap_or("practice"));
         if let Some(map) = keep.as_object() {
             for (k, v) in map {
                 d.fields.insert(k.clone(), v.as_str().unwrap_or_default().to_string());
@@ -154,10 +153,17 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
 /// How many questions one Get Ready slide shows.
 pub(super) const GET_READY_QUESTIONS: usize = 4;
 
-/// The question bank in use: the built-in questions less any the teacher removed, plus their own.
+/// The question bank in use: the revision hub's practice questions or the built-in ones (see
+/// `maths::question_source`), less any the teacher removed, plus their own.
 pub(super) fn question_bank(app: &SlideApp) -> Result<deckcraft_engine::questions::Bank, String> {
-    let starter = deckcraft_engine::questions::starter()?;
+    let starter = app.session.question_bank()?;
     Ok(deckcraft_engine::questions::Bank::merged(starter, &app.ui.maths.removed_questions, &app.ui.maths.my_questions, &app.ui.maths.my_templates))
+}
+
+/// Where the questions come from: the revision hub's, baked into this build, or the built-in ones.
+fn source_row(app: &SlideApp, ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    ui.label(egui::RichText::new(app.question_source_line()).color(t.text_dim));
 }
 
 /// Manage Questions: look through the bank, add a question of your own, and remove any question
@@ -184,6 +190,7 @@ pub(super) fn question_bank_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dial
         ))
         .font(theme::bold(13.0)),
     );
+    source_row(app, ui);
     ui.horizontal(|ui| {
         let topic = d.get("filter", "");
         egui::ComboBox::from_id_salt("qb-filter").selected_text(if topic.is_empty() { "All topics" } else { topic.as_str() }).width(150.0).show_ui(
@@ -256,18 +263,15 @@ pub(super) fn question_bank_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dial
         let msg = import_questions(app, Some(picked));
         d.fields.insert("import".into(), msg);
     }
-    if super::can_pick_text(app) {
-        ui.horizontal(|ui| {
-            if ui.button("Import questions from a file…").on_hover_text("A question file (.json) made for DeckCraft").clicked() {
-                let picked = super::pick_text(app, "questions");
-                let msg = import_questions(app, picked);
-                d.fields.insert("import".into(), msg);
-            }
-            if let Some(m) = d.fields.get("import").filter(|m| !m.is_empty()) {
-                ui.label(egui::RichText::new(m).size(11.0).color(t.text_dim));
-            }
-        });
-    }
+    ui.horizontal(|ui| {
+        if ui.button("Import questions from a file…").on_hover_text("A question file (.json) made for DeckCraft").clicked() {
+            super::pick_text(app, "questions");
+            d.fields.insert("import".into(), String::new());
+        }
+        if let Some(m) = d.fields.get("import").filter(|m| !m.is_empty()) {
+            ui.label(egui::RichText::new(m).size(11.0).color(t.text_dim));
+        }
+    });
     paste_section(app, ui, d);
     ui.separator();
     ui.label(egui::RichText::new("Add a question").font(theme::bold(13.0)));

@@ -1,8 +1,7 @@
 //! Reveal Step by Step in the slide show: a click on a line of working, or Tab and Shift+Tab, shows
 //! or hides just that line, without moving the show on.
 
-use super::render::fit;
-use super::{ParaState, Presentation, Rect, ShapeId, ShapeState, Show, Timeline, Ui, pos2};
+use super::{ParaState, Presentation, ShapeId, ShapeState, Show, Timeline};
 
 /// A step line shown (`true`) or hidden by hand in a slide show: (shape, line, shown).
 pub(super) type StepMark = (ShapeId, usize, bool);
@@ -35,7 +34,7 @@ pub(super) fn mark_steps(tl: &Timeline, shape: ShapeId, st: &mut ShapeState, mar
         let line = tl.paragraph_owner(shape, *p);
         if let Some(&(_, _, shown)) = marks.iter().find(|m| m.0 == shape && m.1 == line) {
             *ps = if shown {
-                ParaState { visible: true, opacity: 1.0, offset: deckcraft_geom::Vec2::new(0.0, 0.0) }
+                ParaState { visible: true, opacity: 1.0, offset: deckcraft_geom::Vec2::new(0.0, 0.0), ..*ps }
             } else {
                 ParaState { visible: false, ..*ps }
             };
@@ -43,15 +42,9 @@ pub(super) fn mark_steps(tl: &Timeline, shape: ShapeId, st: &mut ShapeState, mar
     }
 }
 
-/// The step line (Reveal Step by Step) under the pointer on the shown slide: (shape, line). A
-/// hidden line can be clicked where it will appear.
-pub(super) fn step_line_under_pointer(ctx: &egui::Context, ui: &Ui, show: &mut Show, doc: &Presentation) -> Option<(ShapeId, usize)> {
-    let p = ctx.input(|i| i.pointer.interact_pos())?;
-    let full = ui.max_rect();
-    let avail = if show.reading { Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - 34.0)) } else { full };
-    let srect = fit(avail, doc);
-    let k = (srect.width() / doc.slide_size.width.max(1.0) as f32) as f64;
-    let (x, y) = ((p.x - srect.min.x) as f64 / k, (p.y - srect.min.y) as f64 / k);
+/// The step line (Reveal Step by Step) at `(x, y)` on the shown slide, in slide points:
+/// (shape, line). A hidden line can be clicked where it will appear.
+pub(super) fn step_line_at(show: &mut Show, doc: &Presentation, x: f64, y: f64) -> Option<(ShapeId, usize)> {
     show.step_boxes(doc).iter().rev().find(|(_, _, b)| b[0] - STEP_PAD <= x && x <= b[2] + STEP_PAD && b[1] <= y && y <= b[3]).map(|b| (b.0, b.1))
 }
 
@@ -150,8 +143,8 @@ mod tests {
 
     use super::super::state_for;
     use super::*;
-    use crate::SlideApp;
-    use egui::{Pos2, vec2};
+
+    use egui::{Pos2, Rect, vec2};
     use serde_json::json;
 
     /// A session whose first slide has a Reveal Step by Step box of three lines (a blank line
@@ -207,14 +200,13 @@ mod tests {
     #[test]
     fn in_the_show_tab_and_a_click_on_a_line_reveal_it() {
         let (s, id) = reveal_session();
-        let mut app = SlideApp::new(s, crate::Services::default());
-        app.ui.presenter_view = false;
-        let mut harness = egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).build_ui_state(
-            |ui, app: &mut SlideApp| {
-                app.logic(ui.ctx());
-                app.ui(ui);
+        let mut harness = crate::test_harness::harness_set_up(
+            s,
+            crate::Services::default(),
+            egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)),
+            |app| {
+                app.ui.presenter_view = false;
             },
-            app,
         );
         harness.run_steps(3);
         harness.state_mut().start_show(0, false);
@@ -229,9 +221,11 @@ mod tests {
         let doc = harness.state().session.active().unwrap().doc.clone();
         let show = harness.state_mut().show.as_mut().unwrap();
         let b = show.step_boxes(&doc).into_iter().find(|b| b.0 == id && b.1 == 3).expect("x = 4 has a box").2;
-        let srect = fit(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 700.0)), &doc);
+        // The slide fills the window's width, centred in its height.
+        let size = vec2(1000.0, 1000.0 * (doc.slide_size.height / doc.slide_size.width) as f32);
+        let srect = Rect::from_center_size(Pos2::new(500.0, 350.0), size);
         let k = srect.width() / doc.slide_size.width as f32;
-        let at = pos2(srect.min.x + ((b[0] + b[2]) / 2.0) as f32 * k, srect.min.y + ((b[1] + b[3]) / 2.0) as f32 * k);
+        let at = Pos2::new(srect.min.x + ((b[0] + b[2]) / 2.0) as f32 * k, srect.min.y + ((b[1] + b[3]) / 2.0) as f32 * k);
         harness.input_mut().events.push(egui::Event::PointerMoved(at));
         harness.run_steps(1);
         for pressed in [true, false] {

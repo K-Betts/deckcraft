@@ -247,8 +247,12 @@ fn export_tool_lists_pdf_and_its_options() {
         assert!(formats.iter().any(|x| x == f), "format {f}: {export}");
     }
     assert_eq!(props["layout"]["enum"], json!(["slides", "notes", "handouts"]));
-    assert_eq!(props["perPage"]["enum"], json!([1, 2, 3, 4, 6, 9]));
-    for p in ["dpi", "slides", "includeHidden", "textLayer", "frame", "paper", "orientation"] {
+    // Gemini function declarations accept only string enums (#2211): perPage stays a plain integer
+    // and the allowed values are spelled out in the description (the engine validates the set).
+    assert_eq!(props["perPage"]["type"], "integer");
+    assert!(props["perPage"].get("enum").is_none(), "{export}");
+    assert!(props["perPage"]["description"].as_str().unwrap().contains("1, 2, 3, 4, 6 or 9"), "{export}");
+    for p in ["dpi", "slides", "includeHidden", "textLayer", "frame", "color", "paper", "orientation"] {
         assert!(props.get(p).is_some(), "{p}: {export}");
     }
     // What the schema describes is accepted.
@@ -268,14 +272,45 @@ fn export_tool_lists_pdf_and_its_options() {
 }
 
 #[test]
+fn export_tool_lists_txt_and_writes_crlf() {
+    let mut s = Server::new(Box::new(Headless::new()));
+    let tools = call(&mut s, 1, "tools/list", json!({}));
+    let export = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "export").unwrap().clone();
+    let props = &export["inputSchema"]["properties"];
+    let formats = props["format"]["enum"].as_array().unwrap();
+    for f in ["outline", "txt"] {
+        assert!(formats.iter().any(|x| x == f), "format {f}: {export}");
+    }
+    // What the schema lists is accepted: `txt` is the outline with CRLF line ends.
+    let dir = std::env::temp_dir().join(format!("deckcraft-mcp-txt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    tool(&mut s, "new_presentation", json!({}));
+    tool(&mut s, "add_slide", json!({"layout": "titleAndContent", "title": "Alpha heading", "body": "First body"}));
+    let path = dir.join("deck.txt");
+    tool(&mut s, "export", json!({"path": path.to_string_lossy(), "format": "txt"}));
+    let text = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+    assert!(text.contains("\r\n"), "txt must use CRLF: {text:?}");
+    assert!(!text.replace("\r\n", "").contains('\n'), "no bare LF: {text:?}");
+    assert!(text.contains("Alpha heading"), "{text:?}");
+    // The outline reads back into the slides it was written from.
+    tool(&mut s, "open_presentation", json!({"path": path.to_string_lossy()}));
+    let reopened = tool(&mut s, "inspect_document", json!({}));
+    let titles: Vec<&str> = reopened["slides"].as_array().unwrap().iter().filter_map(|sl| sl["title"].as_str()).collect();
+    assert!(titles.contains(&"Alpha heading"), "{titles:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn export_rejects_unknown_format() {
     let mut s = Server::new(Box::new(Headless::new()));
     tool(&mut s, "new_presentation", json!({"theme": "Harbor"}));
-    let path = std::env::temp_dir().join(format!("deckcraft-mcp-unknown-format-{}.docx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("deckcraft-mcp-unknown-format-{}", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let r = call(&mut s, 1, "tools/call", json!({"name": "export", "arguments": {"path": path.to_str().unwrap(), "format": "docx"}}));
     assert_eq!(r["result"]["isError"], true, "{r}");
-    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("docx"), "{r}");
+    let text = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("unknown format") && text.contains("docx"), "{text}");
     assert!(!path.exists(), "nothing may be written for an unknown format");
 }
 
@@ -373,4 +408,57 @@ fn stdio_cancel_and_batch_transcript() {
     assert_eq!(replies[1]["error"]["code"], -32600);
     assert_eq!(replies[2], json!([{"jsonrpc": "2.0", "id": 2, "result": {}}]));
     assert_eq!(replies[3], json!({"jsonrpc": "2.0", "id": 3, "result": {}}));
+}
+
+/// The maths tools: an agent asked for "a Year 7 starter on negative numbers, 12 questions and an
+/// answers slide" finds a skill, makes the practice slide with its answers slide, rerolls it and
+/// brings the answers up to date, and adds an equation, all through MCP.
+#[test]
+fn agent_makes_a_maths_practice_slide_with_answers() {
+    let mut s = Server::new(Box::new(Headless::new()));
+    let tools = call(&mut s, 2, "tools/list", json!({}));
+    let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for n in [
+        "maths_skills",
+        "exam_skills",
+        "make_practice_slide",
+        "change_practice_slide",
+        "answers_slide",
+        "make_get_ready_starter",
+        "make_exam_question",
+        "insert_equation",
+    ] {
+        assert!(names.contains(&n), "{n}");
+    }
+    let init = call(&mut s, 1, "initialize", json!({}));
+    assert!(init["result"]["instructions"].as_str().unwrap().contains("maths_skills"));
+
+    tool(&mut s, "new_presentation", json!({}));
+    let found = tool(&mut s, "maths_skills", json!({"search": "subtracting negatives", "year": "Y7"}));
+    let skill = found["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["practiceTypes"].as_u64().unwrap() > 0)
+        .expect("a negative-number skill with question types");
+    let made = tool(&mut s, "make_practice_slide", json!({"skill": skill["key"], "count": 12, "title": "Starter", "answers_slide": true, "seed": 3}));
+    assert_eq!(made["practice"]["count"], 12);
+    let practice = made["practice"]["index"].as_u64().unwrap();
+    assert_eq!(made["answers"]["index"].as_u64().unwrap(), practice + 1);
+    let answers = tool(&mut s, "inspect_slide", json!({"index": practice + 1}));
+    assert!(answers.to_string().contains("Starter: answers"), "{answers}");
+
+    tool(&mut s, "change_practice_slide", json!({"index": practice, "seed": 8}));
+    let again = tool(&mut s, "answers_slide", json!({"index": practice}));
+    assert_eq!(again["replaced"], true);
+
+    let eq = tool(&mut s, "insert_equation", json!({"linear": "x=(-b+-sqrt(b^2-4ac))/(2a)", "x": 100, "y": 100, "w": 400, "h": 80}));
+    assert!(eq["id"].as_u64().is_some(), "{eq}");
+    // Without the hub's exam questions the exam tools say so rather than fail oddly.
+    assert_eq!(tool(&mut s, "exam_skills", json!({}))["questions"], 0);
+    let r = call(&mut s, 9, "tools/call", json!({"name": "make_exam_question", "arguments": {"strand": "Number"}}));
+    assert_eq!(r["result"]["isError"], true);
+    // A misspelt argument is refused, as for every tool.
+    let r = call(&mut s, 9, "tools/call", json!({"name": "make_practice_slide", "arguments": {"skills": "x"}}));
+    assert_eq!(r["result"]["isError"], true);
 }

@@ -4,6 +4,7 @@
 
 use egui::{Align2, Color32, CornerRadius, Id, LayerId, Margin, Order, Painter, Pos2, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 
+mod ink_store;
 mod tidy;
 pub use tidy::{TextMark, TidyReady};
 
@@ -58,9 +59,37 @@ pub const PEN_COLOURS: [(&str, Color32); 5] = [
     ("Black", Color32::BLACK),
     ("White", Color32::WHITE),
 ];
-pub const WIDTHS: [(&str, f32); 3] = [("Thin", 2.5), ("Medium", 5.0), ("Thick", 9.0)];
+/// A standard slide is this many points tall (7.5 inches, PowerPoint's own unit).
+pub const SLIDE_HEIGHT_PT: f32 = 540.0;
+/// One point on the slide, in the points of [`INK_REFERENCE_HEIGHT`] that ink sizes are given in.
+const SLIDE_PT: f32 = INK_REFERENCE_HEIGHT / SLIDE_HEIGHT_PT;
+/// Pen widths in slide points (1, 1.75 and 3 points on a 540-point slide), so a line is the same
+/// share of the slide on a laptop and a 100-inch board. Medium is about 4 mm on such a board.
+pub const WIDTHS: [(&str, f32); 3] = [("Thin", 1.0 * SLIDE_PT), ("Medium", 1.75 * SLIDE_PT), ("Thick", 3.0 * SLIDE_PT)];
+/// Pens that pupils with red-green colour blindness can still tell apart, from the Okabe–Ito
+/// palette (vermilion, blue, bluish green), in the same order as [`PEN_COLOURS`].
+pub const SAFE_PEN_COLOURS: [(&str, Color32); 5] = [
+    ("Vermilion", Color32::from_rgb(0xD5, 0x5E, 0x00)),
+    ("Blue", Color32::from_rgb(0x00, 0x72, 0xB2)),
+    ("Bluish green", Color32::from_rgb(0x00, 0x9E, 0x73)),
+    ("Black", Color32::BLACK),
+    ("White", Color32::WHITE),
+];
 pub const HIGHLIGHT_COLOURS: [(&str, [u8; 3]); 3] = [("Yellow", [255, 235, 0]), ("Cyan", [0, 220, 255]), ("Pink", [255, 80, 200])];
+/// Highlighters from the Okabe–Ito palette, in the same order as [`HIGHLIGHT_COLOURS`].
+pub const SAFE_HIGHLIGHT_COLOURS: [(&str, [u8; 3]); 3] =
+    [("Yellow", [0xF0, 0xE4, 0x42]), ("Sky blue", [0x56, 0xB4, 0xE9]), ("Reddish purple", [0xCC, 0x79, 0xA7])];
 pub const HIGHLIGHT_ALPHA: u8 = 60;
+
+/// The pen colours on offer: colour-blind safe ones when `safe`.
+pub fn pen_colours(safe: bool) -> [(&'static str, Color32); 5] {
+    if safe { SAFE_PEN_COLOURS } else { PEN_COLOURS }
+}
+
+/// The highlighter colours on offer: colour-blind safe ones when `safe`.
+pub fn highlight_colours(safe: bool) -> [(&'static str, [u8; 3]); 3] {
+    if safe { SAFE_HIGHLIGHT_COLOURS } else { HIGHLIGHT_COLOURS }
+}
 
 pub fn highlight_colour([r, g, b]: [u8; 3]) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, HIGHLIGHT_ALPHA)
@@ -120,6 +149,8 @@ pub enum Action {
     TrainHandwriting,
     /// "Tidy writing" was pressed: it needs the handwriting profile, which the show holds.
     TidyWriting,
+    /// The colour-blind-safe colours switch was pressed: turn the setting on or off.
+    ColourSafe(bool),
 }
 
 /// A freehand stroke in screen points. `seq` orders marks so undo removes the newest one.
@@ -311,7 +342,7 @@ struct Dwell {
 }
 
 /// What was drawn on a slide that is not showing.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Parked {
     strokes: Vec<Stroke>,
     shapes: Vec<DrawnShape>,
@@ -341,6 +372,14 @@ pub struct TeacherOverlay {
     /// The slide the live marks belong to, and the marks of the slides left behind.
     slide: Option<usize>,
     parked: std::collections::HashMap<usize, Parked>,
+    /// The deck this overlay belongs to (its session id): ink is only written to that deck.
+    deck: Option<u64>,
+    /// Where the slide is on screen; stored ink is placed and sized by it.
+    slide_rect: Option<Rect>,
+    /// Ink read from the deck's slides, waiting for the slide's place on screen.
+    pending: std::collections::HashMap<usize, ink_store::Stored>,
+    /// The ink each slide had when it was read, to tell which slides were changed.
+    loaded: std::collections::HashMap<usize, Parked>,
     next_id: u64,
     seq: u64,
     /// Where the middle of the hand was last frame while wiping, so a fast rub leaves no gaps.
@@ -354,6 +393,11 @@ pub struct TeacherOverlay {
     palette_drag: Option<Pos2>,
     /// Whether the tool palette is out; the tab on the left edge toggles it.
     pub palette_open: bool,
+    /// Whether the pens offer colour-blind-safe colours (the Preferences setting); change it with
+    /// [`TeacherOverlay::set_colour_safe`] so the chosen colours follow.
+    colour_safe: bool,
+    /// The colour-blind-safe switch in the colours was pressed: the show changes the setting.
+    colour_safe_requested: Option<bool>,
     /// Whether the colours and sizes of the chosen tool are showing. They pop out when the tool is
     /// chosen and tuck away again once a choice is made.
     pub options_open: bool,
@@ -402,6 +446,8 @@ pub struct TeacherOverlay {
     /// The toolbar is laid out as a block of columns (a short, high-density screen): groups start
     /// a new row instead of drawing a divider.
     block_layout: bool,
+    /// The press that put the maths tools chooser away; it does nothing else until it lifts.
+    swallow_press: bool,
 }
 
 impl Default for TeacherOverlay {
@@ -423,6 +469,10 @@ impl Default for TeacherOverlay {
             keep_on_advance: false,
             slide: None,
             parked: Default::default(),
+            deck: None,
+            slide_rect: None,
+            pending: Default::default(),
+            loaded: Default::default(),
             next_id: 0,
             seq: 0,
             palm_last: None,
@@ -436,6 +486,8 @@ impl Default for TeacherOverlay {
             palette_open: false,
             options_open: false,
             train_requested: false,
+            colour_safe: false,
+            colour_safe_requested: None,
             tidy_requested: false,
             tidy_ready: TidyReady::Untrained,
             notice: None,
@@ -460,6 +512,7 @@ impl Default for TeacherOverlay {
             ink_scale: 1.0,
             palette_len: 0.0,
             block_layout: false,
+            swallow_press: false,
         }
     }
 }
@@ -596,6 +649,44 @@ impl TeacherOverlay {
         self.options_open = on;
     }
 
+    /// Whether the pens offer colour-blind-safe colours.
+    pub fn colour_safe(&self) -> bool {
+        self.colour_safe
+    }
+
+    /// Offer colour-blind-safe pens (or the usual ones). A pen or highlighter already chosen from
+    /// one set moves to the matching colour of the other, so red becomes vermilion and back.
+    pub fn set_colour_safe(&mut self, on: bool) {
+        if on == self.colour_safe {
+            return;
+        }
+        let (from, to) = (pen_colours(self.colour_safe), pen_colours(on));
+        if let Some(i) = from.iter().position(|(_, c)| *c == self.pen_colour) {
+            self.pen_colour = to[i].1;
+        }
+        let (from, to) = (highlight_colours(self.colour_safe), highlight_colours(on));
+        if let Some(i) = from.iter().position(|(_, rgb)| highlight_colour(*rgb) == self.highlight_colour) {
+            self.highlight_colour = highlight_colour(to[i].1);
+        }
+        self.colour_safe = on;
+    }
+
+    /// The switch beside the colours that asks for colour-blind-safe ones.
+    fn colour_safe_switch(&mut self, ui: &mut Ui) {
+        let on = self.colour_safe;
+        let tip = if on { "Colour-blind-safe colours are on: press for the usual colours" } else { "Use colour-blind-safe colours" };
+        let resp = icon_button(ui, on, tip, |p, r, _| {
+            for (k, (_, c)) in SAFE_PEN_COLOURS.iter().take(3).enumerate() {
+                let centre = r.center() + vec2((k as f32 - 1.0) * 9.0, if k == 1 { -5.0 } else { 4.0 });
+                p.circle_filled(centre, 5.5, *c);
+                p.circle_stroke(centre, 5.5, egui::Stroke::new(1.0, Color32::WHITE));
+            }
+        });
+        if resp.clicked() {
+            self.colour_safe_requested = Some(!on);
+        }
+    }
+
     pub fn set_board_kind(&mut self, kind: Board) {
         self.board_kind = kind;
         if self.whiteboard.is_some() {
@@ -653,6 +744,11 @@ impl TeacherOverlay {
     }
 
     #[cfg(test)]
+    pub fn press_colour_safe_for_test(&mut self) {
+        self.colour_safe_requested = Some(!self.colour_safe);
+    }
+
+    #[cfg(test)]
     pub fn palette_rect_for_test(&self) -> Rect {
         self.palette_rect.expect("the toolbar is out")
     }
@@ -663,6 +759,9 @@ impl TeacherOverlay {
         self.tool != Tool::Pointer
             || self.whiteboard.is_some()
             || at.is_some_and(|p| self.hit_rects.iter().any(|r| r.expand(6.0).contains(p)) || (self.maths && self.maths_tools_panel.hits(p)))
+            // A tap anywhere while the maths tools chooser is out only puts it away.
+            || (self.maths && self.maths_tools_panel.open)
+            || self.swallow_press
     }
 
     /// Typing goes to the on-screen calculator while the pointer is over it, so the digits and
@@ -781,7 +880,8 @@ impl TeacherOverlay {
         if !matches!(self.draft, Some(Draft::Stroke(_))) {
             self.dwell = None;
         }
-        if palm.is_none() && !grabbed {
+        self.dismiss_chooser_on_tap_outside(&ctx);
+        if palm.is_none() && !grabbed && !self.swallow_press {
             self.pointer_tools(&ctx, &resp, full, hover, origin);
         }
         if matches!(self.tool, Tool::Pen | Tool::Highlighter | Tool::Shape) {
@@ -806,6 +906,10 @@ impl TeacherOverlay {
         if self.palette_open {
             self.palette(&ctx, full, &mut actions);
             self.options_popover(&ctx, full);
+            if let Some(on) = self.colour_safe_requested.take() {
+                actions.push(Action::ColourSafe(on));
+                ctx.request_repaint();
+            }
             if std::mem::take(&mut self.train_requested) {
                 self.options_open = false;
                 actions.push(Action::TrainHandwriting);
@@ -835,7 +939,9 @@ impl TeacherOverlay {
         }
         self.timers.retain(|t| !dead.contains(&t.id));
         if self.maths {
-            self.maths_tools_panel.anchor = self.palette_rect.zip(self.maths_button_rect).map(|(pal, btn)| popover_anchor(self.edge, pal, btn, 6.0));
+            // Clear of the tab beside a toolbar on the left, so the toolbar can always be put away.
+            let gap = if self.edge == Edge::Left { 44.0 } else { 6.0 };
+            self.maths_tools_panel.anchor = self.palette_rect.zip(self.maths_button_rect).map(|(pal, btn)| popover_anchor(self.edge, pal, btn, gap));
             self.hit_rects.extend(self.maths_tools_panel.ui(&ctx, full, settings));
         }
         if self.maths && self.maths_tools_panel.take_opened() {
@@ -882,6 +988,31 @@ impl TeacherOverlay {
         } else {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+    }
+
+    /// A tap on the board while the maths tools chooser is out puts the chooser away, and does
+    /// nothing else: no ink, no page turn. The press is held until the finger lifts.
+    fn dismiss_chooser_on_tap_outside(&mut self, ctx: &egui::Context) {
+        let (pressed, down, released) = ctx.input(|i| {
+            (i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten(), i.pointer.primary_down(), i.pointer.primary_released())
+        });
+        // Held through the frame the finger lifts in, where a click would land.
+        if self.swallow_press && !down && !released && pressed.is_none() {
+            self.swallow_press = false;
+        }
+        let Some(p) = pressed else { return };
+        if !(self.maths && self.maths_tools_panel.open) {
+            return;
+        }
+        let ours = |r: Option<Rect>| r.is_some_and(|r| r.expand(6.0).contains(p));
+        if ours(self.maths_tools_panel.chooser_rect()) || ours(self.palette_rect) || ours(self.options_rect) || self.maths_tools_panel.hits(p) {
+            return;
+        }
+        if self.hit_rects.iter().any(|r| r.expand(6.0).contains(p)) {
+            return;
+        }
+        self.maths_tools_panel.open = false;
+        self.swallow_press = true;
     }
 
     /// Put the toolbar away: just its tab stays on the edge.
@@ -1192,12 +1323,13 @@ impl TeacherOverlay {
         };
         match self.tool {
             Tool::Pen | Tool::Shape => {
-                for (name, c) in PEN_COLOURS {
+                for (name, c) in pen_colours(self.colour_safe) {
                     if swatch(ui, c, self.pen_colour == c, name).clicked() {
                         self.pen_colour = c;
                         self.options_open = false;
                     }
                 }
+                self.colour_safe_switch(ui);
                 for (name, w) in WIDTHS {
                     let (r, resp) = ui.allocate_exact_size(vec2(40.0, 36.0), Sense::click());
                     let col = if self.pen_width == w { Color32::WHITE } else { Color32::from_gray(150) };
@@ -1244,13 +1376,14 @@ impl TeacherOverlay {
                 }
             }
             Tool::Highlighter => {
-                for (name, rgb) in HIGHLIGHT_COLOURS {
+                for (name, rgb) in highlight_colours(self.colour_safe) {
                     let c = highlight_colour(rgb);
                     if swatch(ui, c, self.highlight_colour == c, name).clicked() {
                         self.highlight_colour = c;
                         self.options_open = false;
                     }
                 }
+                self.colour_safe_switch(ui);
             }
             Tool::Revealer => {
                 for (edge, name) in [
@@ -1638,7 +1771,7 @@ fn paint_stroke(p: &Painter, s: &Stroke) {
             // and the sharp turns a round cap so a thick line has no notches. (A highlighter is
             // see-through, so overlapping caps would darken it: it keeps a plain line.)
             let line = smooth(pts);
-            if !s.is_highlight && s.width >= 3.0 {
+            if !s.is_highlight && s.width >= 2.0 {
                 let r = s.width * 0.5;
                 p.circle_filled(line[0], r, s.colour);
                 p.circle_filled(line[line.len() - 1], r, s.colour);
@@ -2386,8 +2519,12 @@ mod tests {
 
     #[test]
     fn pen_widths_are_thin_enough_for_a_big_board() {
-        // At the reference height, "Medium" is well under 1% of the slide: a pen, not a marker.
-        assert!(WIDTHS[1].1 / INK_REFERENCE_HEIGHT < 0.007 && WIDTHS[0].1 < WIDTHS[1].1 && WIDTHS[1].1 < WIDTHS[2].1);
+        // "Medium" is under 0.4% of the slide's height: about 4 mm on a 100-inch board (1.25 m of
+        // picture), a pen rather than a marker. It was 0.62% (7.7 mm) before.
+        let share = |w: f32| w / INK_REFERENCE_HEIGHT;
+        assert!(share(WIDTHS[1].1) < 0.004, "medium is {:.4} of the slide", share(WIDTHS[1].1));
+        assert!((share(WIDTHS[1].1) * SLIDE_HEIGHT_PT - 1.75).abs() < 1e-4, "medium is 1.75 points on a 540-point slide");
+        assert!(WIDTHS[0].1 < WIDTHS[1].1 && WIDTHS[1].1 < WIDTHS[2].1);
     }
 
     #[test]

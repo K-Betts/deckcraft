@@ -6,17 +6,17 @@ use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
 use crate::{Services, SlideApp};
+use craft::host::{Picked, ScriptedFiles};
 use deckcraft_engine::Session;
 
 fn harness() -> egui_kittest::Harness<'static, SlideApp> {
-    let mut app = SlideApp::new(Session::with_new(), Services::default());
-    app.ui.tab = "Insert".into();
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
+    let mut h = crate::test_harness::harness_set_up(
+        Session::with_new(),
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)),
+        |app| {
+            app.ui.tab = "Insert".into();
         },
-        app,
     );
     // Maths-italic letters (U+1D45B and the like) come from the system's STIX font, which a test
     // machine may not have; the craft fonts do not cover them.
@@ -48,10 +48,10 @@ fn the_dialog_inserts_a_starter_and_rerolls_it_in_place() {
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(3);
     assert!(h.query_by_label("Reroll this slide").is_none(), "nothing to reroll yet");
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert_eq!(slides(&h), before + 5, "the starter and a full-screen slide for each question");
-    assert!(h.state().dialog.is_none(), "the dialog closes");
+    assert!(h.state().maths.dialog.is_none(), "the dialog closes");
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(3);
     h.get_by_label("Reroll this slide").click();
@@ -75,7 +75,7 @@ fn the_dialog_has_a_topic_and_level_for_every_question_and_uses_them() {
         assert!(h.query_by_label(&format!("Question {n}")).is_some(), "a row for question {n}");
     }
     assert!(h.query_by_label("Question 5").is_none());
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let bank = deckcraft_engine::questions::starter().unwrap();
     // The question text follows its number badge on the slide. A fixed question is found in the
@@ -103,7 +103,7 @@ fn choosing_a_level_for_one_question_changes_only_that_question_and_is_remembere
     // The first "Stretch" is the Set-all button; the next four are questions 1 to 4.
     h.query_all_by_label("Stretch").nth(2).unwrap().click();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let slots = h.state().ui.maths.get_ready_slots.clone();
     assert_eq!(slots.iter().map(|s| s.1).collect::<Vec<_>>(), [0, 3, 0, 0], "only question 2 is Stretch");
@@ -122,7 +122,7 @@ fn set_all_works_and_a_slide_always_has_four_questions() {
     assert!(h.query_by_label("Question 5").is_none(), "four questions, no more");
     h.query_all_by_label("Core").next().unwrap().click();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     let slots = h.state().ui.maths.get_ready_slots.clone();
     assert_eq!(slots.len(), 4);
@@ -161,7 +161,7 @@ fn removing_and_adding_questions_changes_what_the_starter_can_pick() {
     h.state_mut().ui.maths.get_ready_slots = vec![("Ratio".into(), 0), (String::new(), 0), (String::new(), 0), (String::new(), 0)];
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(3);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     assert!(slide_texts(&h).iter().any(|t| t == "Share 20 in the ratio 2:3"), "{:?}", slide_texts(&h));
 }
@@ -194,7 +194,7 @@ fn a_teacher_searches_the_skills_chooses_one_and_the_question_is_about_it() {
     h.query_all_by_label_contains("Any skill").next().unwrap().click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Choose the skill for question 1").is_some());
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
     h.run_steps(3);
     assert!(h.query_by_label("Solve 2-step equations").is_some(), "the small step is listed by name");
     assert!(h.query_by_label_contains("Year 7").is_some(), "with its year group and block");
@@ -204,7 +204,7 @@ fn a_teacher_searches_the_skills_chooses_one_and_the_question_is_about_it() {
     assert_eq!(h.state().ui.maths.get_ready_skill[0], TWO_STEP);
     assert!(h.state().ui.maths.get_ready_skill[1].is_empty());
     assert!(h.query_by_label_contains("Solve 2-step equations").is_some());
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
     // The stretch question for that step is a fraction-in-an-equation: it starts with "Solve".
     let st = h.state().session.active().unwrap();
@@ -221,14 +221,14 @@ fn the_picker_narrows_by_year_and_can_go_back_to_any_skill() {
     h.state_mut().run("app.dialog", json!({"id": "chooseSkill", "slot": 1})).unwrap();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Choose the skill for question 2").is_some());
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("year".into(), "General".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("year".into(), "General".into());
     h.run_steps(3);
     assert!(h.query_by_label("Solve 2-step equations").is_none(), "year 7 steps are hidden under General");
     h.get_by_label("Any skill (no choice)").click();
     h.run_steps(3);
     assert!(h.state().ui.maths.get_ready_skill[1].is_empty());
     assert_eq!(h.state().ui.maths.get_ready_skill[0], TWO_STEP, "the other questions keep their skill");
-    assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("getReady"), "back on the Get Ready dialog");
+    assert_eq!(h.state().maths.dialog.as_ref().map(|d| d.id.as_str()), Some("getReady"), "back on the Get Ready dialog");
 }
 
 #[test]
@@ -236,20 +236,9 @@ fn importing_a_question_file_adds_templates_and_skips_repeats() {
     let file = r#"{"version":1,"templates":[{"id":"my-t-001","topic":"Number","subtopic":"Halving","difficulty":1,
         "vars":[["n",{"int":[2,30]}]],"calc":[["d","n * 2"]],"text":"Halve [[d]].","answer":"[[n]]"}],
         "questions":[{"id":"alg-001","topic":"Algebra","difficulty":1,"text":"Already here","answer":"1"}]}"#;
-    let services = Services {
-        pick_open: Some(Box::new(|_: &str| Some("questions.json".to_string()))),
-        read: Some(Box::new(move |_: &str| Ok(file.as_bytes().to_vec()))),
-        ..Default::default()
-    };
-    let mut app = SlideApp::new(Session::with_new(), services);
-    app.ui.tab = "Insert".into();
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+    let answer = Picked::Contents(vec![("questions.json".into(), file.as_bytes().to_vec())]);
+    let files = std::sync::Arc::new(ScriptedFiles::answering([answer.clone(), answer]));
+    let mut h = files_harness(files, |app| app.ui.tab = "Insert".into());
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.run_steps(3);
     h.state_mut().run("app.dialog", json!({"id": "questionBank"})).unwrap();
@@ -274,7 +263,7 @@ fn paste_into_the_dialog(text: &str) -> egui_kittest::Harness<'static, SlideApp>
     h.run_steps(3);
     h.get_by_label_contains("Add questions written by an AI").click();
     h.run_steps(3);
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("paste".into(), text.to_string());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("paste".into(), text.to_string());
     h.run_steps(2);
     h
 }
@@ -332,7 +321,7 @@ fn taught_harness() -> egui_kittest::Harness<'static, SlideApp> {
 }
 
 fn field(h: &egui_kittest::Harness<'static, SlideApp>, k: &str) -> String {
-    h.state().dialog.as_ref().unwrap().fields.get(k).cloned().unwrap_or_default()
+    h.state().maths.dialog.as_ref().unwrap().fields.get(k).cloned().unwrap_or_default()
 }
 
 #[test]
@@ -348,13 +337,13 @@ fn with_no_curriculum_the_dialog_offers_to_load_one_and_still_works_by_hand() {
     // A broken paste is explained and nothing is kept.
     h.query_by_label("Or paste a curriculum file's text").unwrap().click();
     h.run_steps(3);
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("paste".into(), "{\"version\": 1}".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("paste".into(), "{\"version\": 1}".into());
     h.run_steps(2);
     h.get_by_label("Use this curriculum").click();
     h.run_steps(3);
     assert!(field(&h, "load").starts_with("Not loaded"), "{}", field(&h, "load"));
     assert!(h.state().ui.maths.curriculum.is_empty());
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("paste".into(), CURRICULUM.into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("paste".into(), CURRICULUM.into());
     h.run_steps(2);
     h.get_by_label("Use this curriculum").click();
     h.run_steps(3);
@@ -379,7 +368,7 @@ fn the_questions_show_at_once_and_follow_what_was_taught() {
     assert_eq!(field(&h, "level"), "mixed");
     assert_eq!((0..4).map(|i| field(&h, &format!("lvl{i}"))).collect::<Vec<_>>(), ["2", "3", "2", "1"]);
     // Another lesson: new questions straight away.
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("objective".into(), "1".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("objective".into(), "1".into());
     h.run_steps(3);
     assert_eq!(field(&h, "obj0"), "Solve two-step equations");
     assert!(field(&h, "from1").ends_with("Equations"), "last week: earlier in the unit");
@@ -389,15 +378,15 @@ fn the_questions_show_at_once_and_follow_what_was_taught() {
     h.run_steps(3);
     assert_eq!((0..4).map(|i| field(&h, &format!("lvl{i}"))).collect::<Vec<_>>(), ["3", "3", "3", "3"]);
     // Edit card 1, rename card 3's heading, and insert.
-    let d = h.state_mut().dialog.as_mut().unwrap();
+    let d = h.state_mut().maths.dialog.as_mut().unwrap();
     d.fields.insert("text0".into(), "My own two-step question: solve $2x + 3 = 11$".into());
     d.fields.insert("answer0".into(), "$x = 4$".into());
     d.fields.insert("h2".into(), "Angles".into());
     h.run_steps(2);
     let before = slides(&h);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(3);
-    assert!(h.state().dialog.is_none(), "the dialog closes");
+    assert!(h.state().maths.dialog.is_none(), "the dialog closes");
     assert_eq!(slides(&h), before + 5);
     let texts = slide_texts(&h).join(" | ");
     assert!(texts.contains("My own two-step question"), "{texts}");
@@ -426,14 +415,14 @@ fn new_question_pick_and_another_topic_change_one_card_only() {
     assert!(alts.len() >= 2, "{} choices", alts.len());
     assert!(h.query_by_label("Pick a question:").is_some());
     let wanted = alts[1].clone();
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("alts0".into(), serde_json::to_string(std::slice::from_ref(&wanted)).unwrap());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("alts0".into(), serde_json::to_string(std::slice::from_ref(&wanted)).unwrap());
     h.run_steps(2);
     let shown = crate::dialogs::maths::shows_as_for_tests(&wanted.text);
     h.get_by_label(&shown).click();
     h.run_steps(3);
     assert_eq!(field(&h, "text0"), wanted.text, "the picked question is on the card");
     assert_eq!(field(&h, "lvl0"), wanted.difficulty.to_string());
-    assert!(!h.state().dialog.as_ref().unwrap().fields.contains_key("alts0"), "the list closes");
+    assert!(!h.state().maths.dialog.as_ref().unwrap().fields.contains_key("alts0"), "the list closes");
     // Something else… goes to the topic search; the other cards survive the trip.
     let (q0, q2) = (field(&h, "q0"), field(&h, "q2"));
     h.query_all_by_label("Pick…").nth(1).unwrap().click();
@@ -441,11 +430,11 @@ fn new_question_pick_and_another_topic_change_one_card_only() {
     h.get_by_label("Something else…").click();
     h.run_steps(3);
     assert!(h.query_by_label_contains("Choose the skill for question 2").is_some());
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("q".into(), "2-step equations".into());
     h.run_steps(3);
     h.query_all_by_label("Choose").next().unwrap().click();
     h.run_steps(3);
-    assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("getReady"));
+    assert_eq!(h.state().maths.dialog.as_ref().map(|d| d.id.as_str()), Some("getReady"));
     assert_eq!((field(&h, "q0"), field(&h, "q2")), (q0, q2), "cards 1 and 3 kept their questions");
     let q1: deckcraft_engine::questions::Question = serde_json::from_str(&field(&h, "q1")).unwrap();
     assert_eq!(q1.skill_key(), TWO_STEP);
@@ -455,7 +444,7 @@ fn new_question_pick_and_another_topic_change_one_card_only() {
 fn support_classes_get_easier_questions() {
     let mut h = taught_harness();
     // As the Support class button does (the cards' level labels say Support too).
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("route".into(), "Support".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("route".into(), "Support".into());
     h.run_steps(3);
     assert_eq!(field(&h, "route"), "Support");
     assert_eq!(field(&h, "lvl0"), "1", "a Support class's last lesson is at the Support level");
@@ -469,10 +458,10 @@ fn a_card_is_edited_behind_edit_and_easier_and_harder_change_its_level() {
     // Each card has an Edit button (the app's Edit menu is matched too, so card 1's is pressed
     // through its field).
     assert!(h.query_all_by_label("Edit").count() >= 4);
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("edit0".into(), "1".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("edit0".into(), "1".into());
     h.run_steps(3);
     assert_eq!(field(&h, "edit0"), "1");
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("text0".into(), "Solve $3x = 12$".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("text0".into(), "Solve $3x = 12$".into());
     h.run_steps(2);
     assert!(h.query_by_label_contains("Reads: Solve 3x = 12").is_some(), "the wording read back without the code");
     h.get_by_label("Done").click();
@@ -500,10 +489,10 @@ fn look_at_the_dialog_planned_from_a_curriculum() {
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(4);
     if let Ok(year) = std::env::var("GET_READY_YEAR") {
-        h.state_mut().dialog.as_mut().unwrap().fields.insert("year".into(), year);
+        h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("year".into(), year);
         h.run_steps(2);
     }
-    h.state_mut().dialog.as_mut().unwrap().fields.insert("objective".into(), "1".into());
+    h.state_mut().maths.dialog.as_mut().unwrap().fields.insert("objective".into(), "1".into());
     h.run_steps(4);
     h.render().unwrap().save(format!("{dir}/get-ready-1-cards.png")).unwrap();
     h.query_all_by_label("Pick…").next().unwrap().click();
@@ -511,41 +500,32 @@ fn look_at_the_dialog_planned_from_a_curriculum() {
     h.render().unwrap().save(format!("{dir}/get-ready-2-pick.png")).unwrap();
     h.get_by_label("Close").click();
     h.run_steps(2);
-    h.get_by_label("Insert").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Insert").click();
     h.run_steps(4);
     h.render().unwrap().save(format!("{dir}/get-ready-3-slide.png")).unwrap();
 }
 
+/// A window whose file picker is scripted.
+fn files_harness(files: std::sync::Arc<ScriptedFiles>, set_up: impl FnOnce(&mut SlideApp)) -> egui_kittest::Harness<'static, SlideApp> {
+    let builder = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 900.0));
+    crate::test_harness::harness_set_up(Session::with_new(), Services::default(), builder, |app| {
+        app.host = app.host.clone().with_files(files);
+        set_up(app);
+    })
+}
+
 #[test]
-fn in_the_browser_load_curriculum_opens_the_picker_and_the_file_arrives_later() {
-    use crate::{Inbox, InboxEvent, InboxFile};
-    use std::sync::{Arc, Mutex};
-    let inbox = Inbox::default();
-    let asked: Arc<Mutex<Vec<(String, u64)>>> = Arc::default();
-    let record = asked.clone();
-    let services = Services {
-        open_async: Some(Box::new(move |purpose: &str, id| record.lock().unwrap().push((purpose.to_string(), id)))),
-        inbox: Some(inbox.clone()),
-        ..Default::default()
-    };
-    let mut app = SlideApp::new(Session::with_new(), services);
-    app.ui.maths.get_ready_mode = "taught".into();
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1400.0, 800.0)).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    );
+fn load_curriculum_opens_the_picker_and_takes_the_file_when_it_arrives() {
+    let files = std::sync::Arc::new(ScriptedFiles::held());
+    let mut h = files_harness(files.clone(), |app| app.ui.maths.get_ready_mode = "taught".into());
     h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     h.state_mut().run("app.dialog", json!({"id": "getReady"})).unwrap();
     h.run_steps(3);
     h.get_by_label("Load curriculum file…").click();
     h.run_steps(2);
-    let (purpose, id) = asked.lock().unwrap().first().cloned().expect("the browser picker opened");
-    assert_eq!(purpose, "curriculum");
-    assert!(h.state().ui.maths.curriculum.is_empty(), "nothing yet: the browser reads the file later");
-    inbox.lock().unwrap().push(InboxEvent::File(InboxFile { id, name: "curriculum.json".into(), bytes: CURRICULUM.as_bytes().to_vec() }));
+    assert!(files.requests().iter().any(|r| r.purpose == "curriculum"), "the picker opened");
+    assert!(h.state().ui.maths.curriculum.is_empty(), "nothing yet: the file is read later");
+    assert!(files.answer(Picked::Contents(vec![("curriculum.json".into(), CURRICULUM.as_bytes().to_vec())])).is_some());
     h.run_steps(4);
     assert_eq!(h.state().ui.maths.curriculum, CURRICULUM);
     assert_eq!(h.state().session.active().unwrap().doc.slides.len(), 1, "the file was not put on a slide");

@@ -37,10 +37,14 @@ pub(super) fn params(ask: Ask, index: usize, seed: u64) -> Value {
 /// Draw the bar on a practice slide while the pointer is awake, and carry out what it asks.
 pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect, now: f64, doc: &Presentation) {
     show.practice_bar = None;
-    if show.grid || show.ended || show.blank.is_some() || show.zoom.is_some() || !show.pointer_awake(now) {
+    if show.grid || show.ended || show.blank.is_some() || show.zoomed || !show.pointer_awake(now) {
         return;
     }
     let index = show.state.slide;
+    if doc.slides.get(index).is_some_and(|sl| deckcraft_engine::cmd::question_set::SetState::of(sl).is_some()) {
+        set_button(app, show, ui, slide, now, index);
+        return;
+    }
     let Some(state) = doc.slides.get(index).and_then(|sl| State::of(sl)) else { return };
     let full = state.questions.len() >= MAX_QUESTIONS || state.is_example();
     let mut asked = None;
@@ -75,7 +79,7 @@ pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect,
     let Some(ask) = asked else { return };
     let mut p = params(ask, index, fresh_seed());
     if !app.ui.maths.my_questions.is_empty() || !app.ui.maths.my_templates.is_empty() || !app.ui.maths.removed_questions.is_empty() {
-        let bank = deckcraft_engine::questions::starter().map(|starter| {
+        let bank = app.session.question_bank().map(|starter| {
             deckcraft_engine::questions::Bank::merged(
                 starter,
                 &app.ui.maths.removed_questions,
@@ -88,6 +92,23 @@ pub(super) fn bar(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect,
         }
     }
     if app.run("slide.practice", p).is_ok() {
+        refresh(app, show, index, now);
+    }
+}
+
+/// On a question set: **Reroll** at the top right gives new questions and answers, and the
+/// slide starts again with the answers hidden.
+fn set_button(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, slide: Rect, now: f64, index: usize) {
+    use crate::maths::reroll_overlay;
+    let at = reroll_overlay::place(slide, 1.0);
+    let mut clicked = false;
+    egui::Area::new(Id::unique("question_set_reroll_show")).order(Order::Foreground).fixed_pos(at.min).show(ui.ctx(), |ui| {
+        let at = Rect::from_min_size(ui.max_rect().min, at.size());
+        ui.allocate_rect(at, egui::Sense::hover());
+        clicked = reroll_overlay::pill(ui, at, egui::Color32::WHITE, egui::Color32::from_rgba_premultiplied(18, 20, 25, 225)).clicked();
+    });
+    show.practice_bar = Some(at.expand(4.0));
+    if clicked && reroll_overlay::reroll(app, index) {
         refresh(app, show, index, now);
     }
 }
@@ -124,13 +145,11 @@ mod tests {
         let mut session = deckcraft_engine::Session::with_new();
         let r = session.execute("slide.practice", &json!({"types": ["y8au1-s01-l1", "y8au1-s01-l2"], "count": 4, "seed": 1, "at": 0})).unwrap();
         let i = r["index"].as_u64().unwrap() as usize;
-        let app = SlideApp::new(session, crate::Services::default());
-        let mut h = egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).with_step_dt(0.25).build_ui_state(
-            |ui, app: &mut SlideApp| {
-                app.logic(ui.ctx());
-                app.ui(ui);
-            },
-            app,
+        let mut h = crate::test_harness::harness_set_up(
+            session,
+            crate::Services::default(),
+            egui_kittest::Harness::builder().with_size(vec2(1000.0, 700.0)).with_step_dt(0.25),
+            |_| {},
         );
         h.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
         h.run_steps(3);

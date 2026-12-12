@@ -24,7 +24,19 @@ fn tmpdir(tag: &str) -> PathBuf {
 /// Send `calls` (tool name, arguments) to `deckcraft-cli mcp <args>`; returns whether it exited
 /// cleanly, its stderr, and the stdout lines after `initialize`, one per call.
 fn mcp_session(args: &[&str], calls: &[(&str, Value)]) -> (bool, String, Vec<Value>) {
-    let mut child = bin().arg("mcp").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    // A settings folder of its own: never the person's (where AI apps may be switched on).
+    let home = std::env::temp_dir().join(format!("dc-cli-mcp-home-{}", std::process::id()));
+    let mut child = bin()
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("APPDATA", home.join("AppData"))
+        .arg("mcp")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     {
         let stdin = child.stdin.as_mut().unwrap();
         writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#).unwrap();
@@ -80,8 +92,14 @@ fn mcp_automation_roots_confine_the_server() {
     assert_eq!(replies[1]["result"]["isError"], true);
     assert!(text(&replies[1]).contains("write authority is absent"), "{}", text(&replies[1]));
 
-    // No flags: nothing is confined.
+    // No flags, with Let AI apps use DeckCraft off (the default): the maths edition gives AI apps
+    // nothing, not an unconfined session without a window.
     let (success, _, replies) = mcp_session(&[], &calls[1..2]);
+    assert!(success);
+    assert_eq!(replies[0]["result"]["isError"], true, "{}", replies[0]);
+    assert!(text(&replies[0]).contains("Let AI apps use DeckCraft"), "{}", text(&replies[0]));
+    // `--headless` without flags: nothing is confined.
+    let (success, _, replies) = mcp_session(&["--headless"], &calls[1..2]);
     assert!(success);
     assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
     let _ = std::fs::remove_dir_all(base);
@@ -156,4 +174,24 @@ fn mcp_automation_root_flags_are_checked_up_front() {
     std::fs::write(base.join("f.txt"), "x").unwrap();
     fails(&["--automation-write-root", base.join("f.txt").to_str().unwrap()], "cannot open the automation write root");
     let _ = std::fs::remove_dir_all(base);
+}
+
+/// Plain `mcp` takes `--when-closed` for the open window only, and `--connect` still works for one
+/// release but says it is deprecated before it connects.
+#[test]
+fn mcp_when_closed_and_the_deprecated_connect() {
+    let fails = |args: &[&str], why: &str| {
+        let mut full = vec!["mcp"];
+        full.extend_from_slice(args);
+        let out = run(&full);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success() && err.contains(why), "{args:?}: {err}");
+        err
+    };
+    fails(&["--when-closed", "later"], "--when-closed must be launch, headless or error");
+    fails(&["--when-closed", "launch", "--headless"], "--when-closed is for the open window");
+    fails(&["--when-closed=error", "--sample"], "--when-closed is for the open window");
+    fails(&["--headless", "--connect", "7979"], "give one of them");
+    let err = fails(&["--connect", "127.0.0.1:1"], "--connect is deprecated");
+    assert!(err.contains("token") || err.contains("can't reach"), "{err}");
 }

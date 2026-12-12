@@ -1,0 +1,27 @@
+[package]
+name = "deckcraft-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ask AI for DeckCraft: chat with a local model (LM Studio, Ollama), Gemini or Claude, using the MCP server's maths tools on the open deck. Native only; never built for wasm."
+
+[lints]
+workspace = true
+
+[dependencies]
+# The tool registry the MCP server uses, so Ask AI and AI apps get the same tools.
+deckcraft-mcp = { workspace = true }
+serde_json = { workspace = true }
+# Already in Cargo.lock (deckcraft-update, deckcraft-drive): no new packages.
+ureq = "3"
+
+# API keys live in the system credential store, as deckcraft-drive's tokens do. keyring v3 has NO
+# default store: each platform's must be switched on or it silently falls back to a mock.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3", default-features = false, features = ["linux-native"] }

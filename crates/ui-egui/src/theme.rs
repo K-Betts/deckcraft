@@ -2,15 +2,8 @@
 //! for the UI. The system is written down in `docs/design/design-system.md`; this file is its code.
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Brightness {
-    #[default]
-    Light,
-    Dark,
-}
+pub use crate::state::Brightness;
 
 mod design;
 pub use design::{radius, size, space};
@@ -192,7 +185,7 @@ pub fn install_fonts(ctx: &egui::Context) {
 /// installed or embedded faces that draw text the interface faces lack (Hangul, Simplified
 /// Chinese, Devanagari…, #101). See [`crate::uifonts`].
 pub fn install_fonts_with(ctx: &egui::Context, extra: &[std::sync::Arc<deckcraft_fonts::FontFace>]) {
-    craft_ui::fonts::load(ctx, font_definitions(extra));
+    ctx.set_fonts(font_definitions(extra));
 }
 
 /// The interface font definitions; see [`install_fonts_with`].
@@ -226,11 +219,7 @@ pub fn font_definitions(extra: &[std::sync::Arc<deckcraft_fonts::FontFace>]) -> 
     // A bold family for headings and selected tabs.
     let mut bold: Vec<String> = names.iter().filter(|(fam, st, _)| *fam == "Inter" && *st == "SemiBold").map(|(_, _, n)| n.clone()).collect();
     bold.extend(defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
-    // The framework's dialogs draw their titles in the semibold family and signatures in the
-    // signature family; DeckCraft's SemiBold chain and its proportional chain are those.
-    defs.families.insert(FontFamily::Name(craft_ui::fonts::SEMIBOLD.into()), bold.clone());
-    defs.families.insert(craft_ui::fonts::FontRef::signature().family(), defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
-    defs.families.insert(FontFamily::Name("bold".into()), bold);
+    defs.families.insert(FontFamily::Name(craft::ui::fonts::SEMIBOLD.into()), bold);
     // Hack is already bundled for Monospace and covers the interface's arrows and triangles.
     // Keep it after every proportional face so ordinary text metrics stay unchanged.
     if defs.font_data.contains_key("Hack") {
@@ -271,7 +260,7 @@ pub fn add_fallback_faces(defs: &mut FontDefinitions, faces: &[std::sync::Arc<de
 }
 
 pub fn bold(size: f32) -> egui::FontId {
-    egui::FontId::new(size, FontFamily::Name("bold".into()))
+    egui::FontId::new(size, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into()))
 }
 
 pub fn font(size: f32) -> egui::FontId {
@@ -280,6 +269,49 @@ pub fn font(size: f32) -> egui::FontId {
 
 pub fn to_color32(c: deckcraft_color::Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}
+
+/// DeckCraft's overrides of the suite's size sets (`sizes.json`): its interface type scale, title and status bar heights, surface rounding, File page column and the slide's fit margin (0.19's 28 points). One
+/// shared value, so every root that carries it keeps one identity for the token cache.
+pub fn app_sizes() -> std::sync::Arc<craft::theme::AppSizes> {
+    static SIZES: std::sync::LazyLock<std::sync::Arc<craft::theme::AppSizes>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(craft::theme::AppSizes::parse_or_default(include_bytes!("sizes.json"))));
+    SIZES.clone()
+}
+
+/// The maths edition's theme, "Fresh Paper" (`theme/fresh-paper.json`): [`Tokens::light`] and [`Tokens::dark`] as the
+/// framework's colour pins. `None` (with a log line) when the format rejects the file, which leaves the suite theme;
+/// the test `fresh_paper_matches_the_tokens` keeps that from shipping.
+pub fn fresh_paper() -> Option<std::sync::Arc<craft::theme::ThemeDef>> {
+    static THEME: std::sync::LazyLock<Option<std::sync::Arc<craft::theme::ThemeDef>>> =
+        std::sync::LazyLock::new(|| match craft::theme::format::parse(include_bytes!("theme/fresh-paper.json")) {
+            Ok(file) => Some(std::sync::Arc::new(file.theme)),
+            Err(e) => {
+                log::warn!("theme/fresh-paper.json: {e:?}");
+                None
+            }
+        });
+    THEME.clone()
+}
+
+/// The app's root values before the frame's own: [`RootEnv`](craft::ui::runtime::env::RootEnv) with DeckCraft's sizes,
+/// and number fields that write their number and unit as one run at their start, to two decimals ("1.39″", "0.75 pt")
+/// and whole percents, as the old app's fields did. Value menus (Zoom, Change Colors, Paste) mark their current value
+/// with the selection fill and no radio circles, as the old app's plain lists did.
+pub fn root_env() -> craft::ui::runtime::env::RootEnv {
+    let mut root = craft::ui::runtime::env::RootEnv::new();
+    root.sizes = app_sizes();
+    // The maths edition's own look, "Fresh Paper" (cool airy neutrals, one cobalt accent), in place of the suite
+    // theme's grey section for DeckCraft. Its file holds the same colours as [`Tokens`], so the framework's chrome and
+    // the app's own painting agree.
+    if let Some(theme) = fresh_paper() {
+        root = root.library_theme(theme);
+    }
+    root.values.set(craft::ui::text::NumberLook::Inline);
+    root.values.set(craft::ui::text::NumberPrecision::Hundredths);
+    root.values.set(craft::ui::runtime::env::InchSpelling::Mark);
+    root.values.set(craft::ui::menu::ValueMark::Fill);
+    root
 }
 
 #[cfg(test)]
@@ -299,7 +331,7 @@ mod tests {
         let mut out = vec![];
         ctx.fonts_mut(|f| {
             for size in [11.0, 12.0, 13.0, 16.0] {
-                for family in [egui::FontFamily::Proportional, egui::FontFamily::Name("bold".into())] {
+                for family in [egui::FontFamily::Proportional, egui::FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
                     let font = egui::FontId::new(size, family);
                     for c in text.chars() {
                         assert!(f.has_glyph(&font, c), "no font supplies {c:?} at {size} px in {font:?}");
@@ -330,7 +362,7 @@ mod tests {
         assert!(defs.families.contains_key(&FontFamily::Proportional));
         // The production font policy still owns the UI families: craft faces first, then egui's.
         let ours = super::font_definitions(&[]);
-        assert!(ours.families.contains_key(&FontFamily::Name("bold".into())));
+        assert!(ours.families.contains_key(&FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())));
         assert!(ours.font_data.contains_key("Hack"));
     }
 
@@ -353,7 +385,7 @@ mod tests {
         use skrifa::MetadataProvider as _;
         assert!(face.charmap().map('简').is_some(), "the approved fallback supplies the original missing glyph");
         let defs = font_definitions(&[]);
-        for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+        for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
             let chain = &defs.families[&family];
             let chinese = chain.iter().position(|name| name.contains("LXGW WenKai Lite")).unwrap();
             let japanese = chain.iter().position(|name| name.contains("BIZ UDPGothic")).unwrap();
@@ -367,7 +399,7 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |_| {});
         output.textures_delta.clear();
         ctx.fonts_mut(|fonts| {
-            for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+            for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
                 let font = egui::FontId::new(13.0, family);
                 for c in text.chars() {
                     assert!(fonts.has_glyph(&font, c), "the embedded fallback does not supply {c:?} in {font:?}");
@@ -402,7 +434,7 @@ mod tests {
         let defs = super::font_definitions(&[]);
         let names: Vec<_> = defs.font_data.keys().filter(|name| name.contains("Noto Sans Hebrew")).collect();
         assert_eq!(names.len(), 1);
-        for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+        for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
             assert_eq!(defs.families[&family].iter().filter(|name| *name == names[0]).count(), 1);
         }
         let ctx = egui::Context::default();
@@ -410,7 +442,7 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |_| {});
         output.textures_delta.clear();
         ctx.fonts_mut(|fonts| {
-            for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+            for family in [FontFamily::Proportional, FontFamily::Name(craft::ui::fonts::SEMIBOLD.into())] {
                 let font = egui::FontId::new(13.0, family);
                 for c in "עבריתשלוםdeck42".chars() {
                     assert!(fonts.has_glyph(&font, c), "missing language-label glyph {c:?}");
@@ -500,5 +532,52 @@ mod tests {
         for (c, size, ink) in drawn("\u{2013}\u{2014}-_\u{2026}\u{2022}\u{00b7}\u{2018}\u{2019}\u{201c}\u{201d}=~") {
             assert!(ink, "{c:?} ({:04X}) draws nothing at {size} px", c as u32);
         }
+    }
+
+    /// The framework's chrome draws from `theme/fresh-paper.json` and the app's own painting from [`Tokens`]: the file
+    /// must parse, and its surfaces, text, lines and accent must be the tokens' colours in both modes, or the ribbon,
+    /// panes and dialogs would drift from the rest of the window.
+    #[test]
+    fn fresh_paper_matches_the_tokens() {
+        use craft::theme::{Appearance, Contrast, Mode, Size, TextSize};
+        let theme = super::fresh_paper().expect("theme/fresh-paper.json parses");
+        assert_eq!(theme.id.as_str(), "deckcraft.fresh-paper");
+        let rgb = |c: craft::theme::Rgba| Color32::from_rgb(c.0[0], c.0[1], c.0[2]);
+        for (mode, t) in [(Mode::Light, Tokens::light()), (Mode::Dark, Tokens::dark())] {
+            let appearance =
+                Appearance { mode, contrast: Contrast::Standard, size: Size::Compact, text_size: TextSize::Small, reduced_motion: false };
+            let c = craft::theme::resolve(&theme, appearance, None).tokens.color;
+            let pairs = [
+                ("surface.chrome", c.surface.chrome, t.chrome),
+                ("surface.panel", c.surface.panel, t.chrome),
+                ("surface.canvas", c.surface.canvas, t.canvas),
+                ("surface.raised", c.surface.raised, t.card),
+                ("text.normal", c.text.normal, t.text),
+                ("text.muted", c.text.muted, t.text_dim),
+                ("text.faint", c.text.faint, t.text_faint),
+                ("line.border", c.line.border, t.border),
+                ("line.divider", c.line.divider, t.separator),
+                ("state.hover", c.state.hover, t.hover),
+                ("state.selected", c.state.selected, t.selected),
+                ("accent.solid", c.accent.solid, t.accent),
+                ("text.on_accent", c.text.on_accent, t.accent_text),
+            ];
+            for (name, theirs, ours) in pairs {
+                assert_eq!(rgb(theirs), ours, "{mode:?}: {name}");
+            }
+        }
+    }
+
+    /// The root resolves the app's own theme, not the suite theme's grey section.
+    #[test]
+    fn the_root_env_uses_fresh_paper() {
+        assert_eq!(super::root_env().theme_id().as_str(), "deckcraft.fresh-paper");
+    }
+
+    /// A path or value the size sets reject would make the app fall back to the suite's sizes with only a log line.
+    #[test]
+    fn the_apps_sizes_file_is_accepted() {
+        let sizes = craft::theme::AppSizes::parse(include_bytes!("sizes.json")).expect("sizes.json is valid");
+        assert!(!sizes.is_empty());
     }
 }

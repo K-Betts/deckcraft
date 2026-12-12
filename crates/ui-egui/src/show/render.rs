@@ -1,9 +1,5 @@
 use super::steps::{StepMark, mark_steps};
-use super::zoom::GRID_CAP;
-use super::{
-    BackKey, Color32, Key, Layer, Mesh, Prefetch, Presentation, Rect, RenderOpts, ShapeId, Show, ShowState, StepStamp, TextureHandle, Timeline,
-    TriggerPlay, pos2, state_for, vec2,
-};
+use super::{BackKey, Color32, Layer, Mesh, Presentation, Rect, RenderOpts, ShapeId, ShowState, StepStamp, Timeline, TriggerPlay, pos2, state_for};
 
 pub(super) fn render_threads() -> u16 {
     if cfg!(target_arch = "wasm32") { 0 } else { std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0) }
@@ -14,24 +10,33 @@ pub(super) fn render_backdrop(doc: &Presentation, key: BackKey, threads: u16) ->
     deckcraft_render::render_slide_part(doc, key.slide, deckcraft_render::SlidePart::Backdrop, &opts)
 }
 
-/// `top` laid over `back` (both premultiplied RGBA of the same size; `top` alone otherwise).
-fn over(back: &deckcraft_render::Image, top: &deckcraft_render::Image) -> egui::ColorImage {
-    if back.width != top.width || back.height != top.height || back.pixels.len() != top.pixels.len() {
-        return crate::textures::to_color_image(top, false);
+/// Renderer pixels as a texture picture, with projector contrast when `projector` is on (see
+/// [`deckcraft_render::projector_contrast`]).
+pub(super) fn finish(mut img: deckcraft_render::Image, projector: bool) -> egui::ColorImage {
+    if projector {
+        deckcraft_render::projector_contrast(&mut img);
     }
-    let px = back
+    crate::textures::to_color_image(&img, false)
+}
+
+/// `top` laid over `back` (both premultiplied RGBA of the same size; `top` alone otherwise).
+fn over(back: &deckcraft_render::Image, top: deckcraft_render::Image, projector: bool) -> egui::ColorImage {
+    if back.width != top.width || back.height != top.height || back.pixels.len() != top.pixels.len() {
+        return finish(top, projector);
+    }
+    let pixels = back
         .pixels
         .as_chunks::<4>()
         .0
         .iter()
         .zip(top.pixels.as_chunks::<4>().0)
-        .map(|(b, t)| {
+        .flat_map(|(b, t)| {
             let k = 255 - t[3] as u32;
             let mix = |i: usize| (t[i] as u32 + (b[i] as u32 * k + 127) / 255).min(255) as u8;
-            Color32::from_rgba_premultiplied(mix(0), mix(1), mix(2), mix(3))
+            [mix(0), mix(1), mix(2), mix(3)]
         })
         .collect();
-    egui::ColorImage::new([top.width as usize, top.height as usize], px)
+    finish(deckcraft_render::Image { width: top.width, height: top.height, pixels }, projector)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -51,6 +56,7 @@ pub(super) fn render_frame(
     plays: &[TriggerPlay],
     stamps: &[StepStamp],
     backdrop: Option<&deckcraft_render::Image>,
+    projector: bool,
 ) -> egui::ColorImage {
     let f = move |id: ShapeId| {
         let mut st = state_for(&tl, id, step, t, plays, stamps);
@@ -69,8 +75,8 @@ pub(super) fn render_frame(
         ..Default::default()
     };
     match backdrop {
-        Some(back) => over(back, &deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts)),
-        None => crate::textures::to_color_image(&deckcraft_render::render_slide(doc, idx, &opts), false),
+        Some(back) => over(back, deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts), projector),
+        None => finish(deckcraft_render::render_slide(doc, idx, &opts), projector),
     }
 }
 
@@ -90,6 +96,7 @@ pub(super) fn render_overlay(
     threads: u16,
     plays: &[TriggerPlay],
     stamps: &[StepStamp],
+    projector: bool,
 ) -> egui::ColorImage {
     let f = move |id: ShapeId| {
         let mut st = state_for(&tl, id, step, t, plays, stamps);
@@ -107,64 +114,88 @@ pub(super) fn render_overlay(
         threads,
         ..Default::default()
     };
-    let img = deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts);
-    crate::textures::to_color_image(&img, false)
+    finish(deckcraft_render::render_slide_part(doc, idx, deckcraft_render::SlidePart::Content, &opts), projector)
 }
 
 /// The shapes of slide `idx` to leave out when drawing what is stacked above the lowest of the
 /// playing `videos` (that video, everything below it and the other videos). Empty when nothing
 /// is above a video: the video frame is then painted last.
 pub(super) fn below_playing_video(doc: &Presentation, idx: usize, videos: &[ShapeId]) -> Vec<ShapeId> {
-    let Some(slide) = doc.slides.get(idx) else { return vec![] };
-    let Some(first) = slide.shapes.iter().position(|s| videos.contains(&s.id)) else { return vec![] };
-    if slide.shapes.iter().skip(first + 1).all(|s| videos.contains(&s.id)) {
+    if videos.is_empty() {
         return vec![];
     }
-    slide.shapes.iter().enumerate().filter(|(i, s)| *i <= first || videos.contains(&s.id)).map(|(_, s)| s.id).collect()
-}
-
-/// Media on slide `idx` hidden until it plays, as it is when the slide is entered.
-fn hidden_on_entry(doc: &Presentation, idx: usize) -> Vec<ShapeId> {
-    crate::media::slide_media(doc, idx).into_iter().filter(|(_, _, clip)| clip.hide_while_not_playing).map(|m| m.0).collect()
-}
-
-/// Start rendering slide `next`'s first frame on another thread. `None` on the web (no threads).
-pub(super) fn start_prefetch(doc: &std::sync::Arc<Presentation>, next: usize, size: (u32, u32)) -> Option<Prefetch> {
-    if cfg!(target_arch = "wasm32") {
-        return None;
+    let Some(slide) = doc.slides.get(idx) else { return vec![] };
+    fn walk(shapes: &[deckcraft_model::Shape], videos: &[ShapeId], depth: usize, seen: &mut bool, above: &mut bool, skip: &mut Vec<ShapeId>) {
+        if depth > 32 {
+            return;
+        }
+        for shape in shapes {
+            if let deckcraft_model::ShapeKind::Group { children, .. } = &shape.kind {
+                // Keep ancestors: skipping a group would also discard its children above the video,
+                // and rendering the children separately would lose their transforms and inherited style.
+                walk(children, videos, depth + 1, seen, above, skip);
+            } else if videos.contains(&shape.id) {
+                *seen = true;
+                skip.push(shape.id);
+            } else if !*seen {
+                skip.push(shape.id);
+            } else {
+                *above = true;
+            }
+        }
     }
-    let hidden = hidden_on_entry(doc, next);
-    let key =
-        Key { slide: next, step: 0, size, doc: std::sync::Arc::as_ptr(doc) as usize, hidden: hidden.clone(), gif: 0, plays: vec![], marks: vec![] };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let doc = doc.clone();
-    // Leave a core for the UI thread.
-    let threads = render_threads().saturating_sub(1).max(1);
-    let spawned = std::thread::Builder::new().name("show-prefetch".into()).spawn(move || {
-        let tl = ShowState::timeline(&doc, next);
-        let _ = tx.send(render_frame(&doc, next, tl, 0, 0.0, size, hidden, vec![], &[], threads, &[], &[], None));
-    });
-    spawned.ok().map(|_| Prefetch { key, rx })
+    let (mut seen, mut above, mut skip) = (false, false, Vec::new());
+    walk(&slide.shapes, videos, 0, &mut seen, &mut above, &mut skip);
+    if above { skip } else { vec![] }
 }
 
-pub(super) fn fit(avail: Rect, doc: &Presentation) -> Rect {
-    // Loaded sizes are repaired, but a zero side here would make every rectangle NaN.
-    let side = |v: f64| if v.is_finite() { (v as f32).max(1.0) } else { 1.0 };
-    let (sw, sh) = (side(doc.slide_size.width), side(doc.slide_size.height));
-    let s = (avail.width() / sw).min(avail.height() / sh).max(0.0);
-    Rect::from_center_size(avail.center(), vec2(sw * s, sh * s))
+/// Media hidden on slide `idx` before playback starts.
+pub(super) fn hidden_on_entry(doc: &Presentation, idx: usize) -> Vec<ShapeId> {
+    crate::media::slide_media(doc, idx).into_iter().filter(|(_, _, clip)| clip.hidden_during_show(false)).map(|m| m.0).collect()
+}
+
+/// Makes the first-frame render job shared by navigation prefetch and presenter previews.
+pub(super) fn prefetch_job(
+    doc: std::sync::Arc<Presentation>,
+    next: usize,
+    size: (u32, u32),
+    projector: bool,
+) -> impl FnOnce(&craft::host::queue::Cancel) -> egui::ColorImage + Send {
+    move |_cancel| {
+        let hidden = hidden_on_entry(&doc, next);
+        // Leave a core for the UI thread; wasm's renderer must remain sequential.
+        let threads = if cfg!(target_arch = "wasm32") { 0 } else { render_threads().saturating_sub(1).max(1) };
+        let tl = ShowState::timeline(&doc, next);
+        render_frame(&doc, next, tl, 0, 0.0, size, hidden, vec![], &[], threads, &[], &[], None, projector)
+    }
+}
+
+/// The Presenter View's picture of slide `next`: all animation builds shown, but media hidden
+/// on entry stays hidden, so the presenter sees the slide's contents without hidden audio icons.
+pub(super) fn preview_job(
+    doc: std::sync::Arc<Presentation>,
+    next: usize,
+    size: (u32, u32),
+    projector: bool,
+) -> impl FnOnce(&craft::host::queue::Cancel) -> egui::ColorImage + Send {
+    move |_cancel| {
+        // Leave a core for the UI thread; wasm's renderer must remain sequential.
+        let threads = if cfg!(target_arch = "wasm32") { 0 } else { render_threads().saturating_sub(1).max(1) };
+        let hidden = hidden_on_entry(&doc, next);
+        let state = |id| deckcraft_render::ShapeState { visible: !hidden.contains(&id), ..Default::default() };
+        let opts = RenderOpts {
+            scale: f64::from(size.0) / doc.slide_size.width.max(1.0),
+            size: Some(size),
+            threads,
+            state: Some(&state),
+            ..Default::default()
+        };
+        finish(deckcraft_render::render_slide(&doc, next, &opts), projector)
+    }
 }
 
 /// A transition layer as an egui mesh: [`deckcraft_anim::layer_mesh`]'s triangles (perspective
 /// cards subdivided so their pictures stay straight) with per-vertex opacity.
-/// Where presenter view's "Next" preview goes: the column's width below its label, kept inside
-/// the top 60% of the column. A portrait slide used to get the full width and a height many
-/// times the window (a white slab over the notes and past the window edge).
-pub(super) fn next_rect(right: Rect, doc: &Presentation) -> Rect {
-    let area = Rect::from_min_max(right.min + vec2(0.0, 22.0), pos2(right.max.x, right.min.y + 22.0 + (right.height() - 22.0).max(0.0) * 0.6));
-    Rect::from_min_size(area.min, fit(area, doc).size())
-}
-
 pub(super) fn quad_mesh(tex: Option<egui::TextureId>, rect: Rect, l: &Layer, color: Color32) -> Mesh {
     let mut m = match tex {
         Some(id) => Mesh::with_texture(id),
@@ -183,57 +214,21 @@ pub(super) fn quad_mesh(tex: Option<egui::TextureId>, rect: Rect, l: &Layer, col
     m
 }
 
-/// Render the backgrounds and contents of a transition's two slides into textures, once.
-pub(super) fn part_textures(ctx: &egui::Context, doc: &Presentation, from: Option<usize>, to: usize, size: (u32, u32)) -> [Option<TextureHandle>; 4] {
+/// Renders the backgrounds and contents of a transition's two slides once.
+pub(super) fn part_textures(doc: &Presentation, from: Option<usize>, to: usize, size: (u32, u32), projector: bool) -> [Option<egui::ColorImage>; 4] {
     use deckcraft_render::SlidePart;
-    let threads = if cfg!(target_arch = "wasm32") { 0 } else { std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0) };
-    let opts = RenderOpts { scale: size.0 as f64 / doc.slide_size.width.max(1.0), size: Some(size), threads, ..Default::default() };
-    let tex = |i: usize, part: SlidePart, name: &str| {
-        let img = deckcraft_render::render_slide_part(doc, i, part, &opts);
-        crate::textures::upload(ctx, name, crate::textures::to_color_image(&img, false))
+    let threads = render_threads();
+    let tex = |i: usize, part: SlidePart| {
+        let hidden = hidden_on_entry(doc, i);
+        let state = move |id: ShapeId| deckcraft_render::ShapeState { visible: !hidden.contains(&id), ..Default::default() };
+        let opts =
+            RenderOpts { scale: size.0 as f64 / doc.slide_size.width.max(1.0), size: Some(size), state: Some(&state), threads, ..Default::default() };
+        finish(deckcraft_render::render_slide_part(doc, i, part, &opts), projector)
     };
     [
-        from.map(|i| tex(i, SlidePart::Backdrop, "trans-old-back")),
-        from.map(|i| tex(i, SlidePart::Content, "trans-old-content")),
-        Some(tex(to, SlidePart::Backdrop, "trans-new-back")),
-        Some(tex(to, SlidePart::Content, "trans-new-content")),
+        from.map(|i| tex(i, SlidePart::Backdrop)),
+        from.map(|i| tex(i, SlidePart::Content)),
+        Some(tex(to, SlidePart::Backdrop)),
+        Some(tex(to, SlidePart::Content)),
     ]
-}
-
-/// Width of a slide-show grid thumbnail, in pixels.
-const THUMB_WIDTH: f64 = 320.0;
-/// Tallest grid thumbnail, so an extreme portrait slide cannot ask for a huge raster.
-const THUMB_MAX_HEIGHT: f64 = 2048.0;
-
-/// The scale and pixel size of a grid thumbnail of a `width` x `height` slide.
-fn thumb_size(width: f64, height: f64) -> (f64, f64, f64) {
-    let (sw, sh) = (width.max(1.0), height.max(1.0));
-    let scale = (THUMB_WIDTH / sw).min(THUMB_MAX_HEIGHT / sh);
-    (scale, (sw * scale).round().max(1.0), (sh * scale).round().max(1.0))
-}
-
-pub(super) fn render_thumb(ctx: &egui::Context, show: &mut Show, doc: &Presentation, i: usize) -> Option<TextureHandle> {
-    if show.thumbs.len() >= GRID_CAP {
-        return None;
-    }
-    // 320 wide, unless the slide is so tall that this would pass the height limit: fit that box.
-    let (scale, w, h) = thumb_size(doc.slide_size.width, doc.slide_size.height);
-    let img = deckcraft_render::render_slide(doc, i, &RenderOpts { scale, size: Some((w as u32, h as u32)), ..Default::default() });
-    let tex = crate::textures::upload(ctx, format!("show-grid-{i}"), crate::textures::to_color_image(&img, false));
-    show.thumbs.push((i, tex.clone()));
-    Some(tex)
-}
-
-#[cfg(test)]
-mod thumb_size_tests {
-    use super::*;
-
-    #[test]
-    fn ordinary_slides_are_320_wide_and_extreme_ones_stay_in_the_height_limit() {
-        let (scale, w, h) = thumb_size(960.0, 540.0);
-        assert_eq!((w, h), (320.0, 180.0));
-        assert!((scale - 320.0 / 960.0).abs() < 1e-12);
-        let (_, w, h) = thumb_size(1.0, 1.0e9);
-        assert!(h <= THUMB_MAX_HEIGHT && w >= 1.0);
-    }
 }

@@ -15,15 +15,14 @@ fn harness() -> egui_kittest::Harness<'static, SlideApp> {
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.new", &json!({})).unwrap();
     s.execute("slide.go", &json!({"index": 0})).unwrap();
-    let mut app = SlideApp::new(s, Services::default());
-    // The presenter view is a second window; the harness would embed it over the slide.
-    app.ui.presenter_view = false;
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).with_step_dt(1.0 / 60.0).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(1200.0, 800.0)).with_step_dt(1.0 / 60.0),
+        |app| {
+            // The presenter view is a second window; the harness would embed it over the slide.
+            app.ui.presenter_view = false;
         },
-        app,
     );
     h.run_steps(2);
     h
@@ -832,15 +831,14 @@ fn screenshots_for_review() {
 fn on_a_short_screen_the_toolbar_wraps_narrow_and_its_tab_closes_it() {
     let mut s = Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();
-    let mut app = SlideApp::new(s, Services::default());
-    app.ui.presenter_view = false;
-    app.ui.maths.packs.insert(crate::maths::packs::MATHS.to_string());
-    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(960.0, 540.0)).with_step_dt(1.0 / 60.0).build_ui_state(
-        |ui, app: &mut SlideApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(960.0, 540.0)).with_step_dt(1.0 / 60.0),
+        |app| {
+            app.ui.presenter_view = false;
+            app.ui.maths.packs.insert(crate::maths::packs::MATHS.to_string());
         },
-        app,
     );
     h.run_steps(2);
     teacher(&mut h);
@@ -1396,4 +1394,129 @@ fn small_letters_are_typed_no_taller_than_they_were_written() {
     assert_eq!(typed(&mut h), ["cos"]);
     let area = overlay(&mut h).texts[0].area;
     assert!(area.height() <= 1.2 * written.height(), "typed {} against {}", area.height(), written.height());
+}
+
+fn short_board() -> egui_kittest::Harness<'static, SlideApp> {
+    // A 1080p board at 2x: 960 by 540 points, as a big classroom TV is usually run.
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({})).unwrap();
+    s.execute("slide.go", &json!({"index": 0})).unwrap();
+    let mut h = crate::test_harness::harness_set_up(
+        s,
+        Services::default(),
+        egui_kittest::Harness::builder().with_size(egui::vec2(960.0, 540.0)).with_step_dt(1.0 / 60.0),
+        |app| app.ui.presenter_view = false,
+    );
+    h.run_steps(2);
+    h.state_mut().run("app.pack", json!({"id": "maths", "on": true})).unwrap();
+    teacher(&mut h);
+    overlay(&mut h).pinned = true;
+    overlay(&mut h).open_palette();
+    overlay(&mut h).maths_tools_panel.toggle();
+    h.run_steps(3);
+    h
+}
+
+#[test]
+fn every_maths_tool_is_offered_to_begin_with_as_on_the_mac() {
+    let h = short_board();
+    for tool in crate::maths::maths_tools::MathsTool::ALL {
+        assert_eq!(h.query_all_by_label(tool.label()).count(), 1, "{} has a tile", tool.label());
+    }
+}
+
+#[test]
+fn choosing_tools_on_a_short_board_stays_on_screen_and_clear_of_the_toolbar_tab() {
+    let mut h = short_board();
+    h.get_by_label("Choose tools").click();
+    h.run_steps(5);
+    let r = overlay(&mut h).maths_tools_panel.chooser_rect().expect("the chooser is out");
+    assert!(r.min.y >= 0.0 && r.max.y <= 540.0, "the chooser runs off the screen: {r:?}");
+    assert!(r.width() < 480.0, "the chooser is a card, not a sheet across the screen: {r:?}");
+    let tab = h.ctx.memory(|m| m.area_rect(egui::Id::unique("teacher_palette_tab"))).expect("the tab");
+    assert!(!r.intersects(tab), "the chooser covers the tab that puts the toolbar away: {r:?} over {tab:?}");
+    // Its close button still works once it is expanded.
+    h.get_by_label("Close the maths tools").click();
+    h.run_steps(3);
+    assert!(!overlay(&mut h).maths_tools_panel.open);
+}
+
+#[test]
+fn a_tap_on_the_board_puts_the_maths_tools_away_and_does_nothing_else() {
+    let mut h = short_board();
+    overlay(&mut h).set_tool(Tool::Pen);
+    overlay(&mut h).maths_tools_panel.open = true;
+    h.run_steps(3);
+    let page = slide(&h);
+    click(&mut h, pos2(800.0, 400.0));
+    assert!(!overlay(&mut h).maths_tools_panel.open, "the tap put the chooser away");
+    assert!(overlay(&mut h).strokes.is_empty(), "and left no dot of ink");
+    assert_eq!(slide(&h), page);
+    // The next tap writes as usual.
+    click(&mut h, pos2(800.0, 400.0));
+    assert_eq!(overlay(&mut h).strokes.len(), 1);
+}
+
+/// View ▸ Teacher ▸ Colour-blind-safe pens: the pens and highlighters switch to the Okabe–Ito
+/// colours, and a colour already chosen moves to its partner (red to vermilion and back).
+#[test]
+fn colour_safe_pens_switch_the_colours_on_offer_and_the_chosen_one() {
+    use crate::maths::teacher_overlay::{HIGHLIGHT_COLOURS, PEN_COLOURS, SAFE_HIGHLIGHT_COLOURS, SAFE_PEN_COLOURS, highlight_colour};
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).pen_colour = PEN_COLOURS[2].1;
+    assert_eq!(h.state_mut().run("show.teacherColourSafe", json!({"on": true})).unwrap(), json!({"on": true}));
+    h.run_steps(2);
+    assert!(h.state().ui.maths.colour_safe_pens);
+    let o = overlay(&mut h);
+    assert!(o.colour_safe());
+    assert_eq!(o.pen_colour, SAFE_PEN_COLOURS[2].1, "green became bluish green");
+    assert_eq!(o.highlight_colour, highlight_colour(SAFE_HIGHLIGHT_COLOURS[0].1));
+
+    h.state_mut().run("show.teacherColourSafe", json!({})).unwrap();
+    h.run_steps(2);
+    let o = overlay(&mut h);
+    assert!(!o.colour_safe());
+    assert_eq!(o.pen_colour, PEN_COLOURS[2].1, "and back");
+    assert_eq!(o.highlight_colour, highlight_colour(HIGHLIGHT_COLOURS[0].1));
+}
+
+/// The switch beside the colours in Teacher Mode changes the same setting, so it is remembered.
+#[test]
+fn the_colour_safe_switch_in_teacher_mode_changes_the_setting() {
+    let mut h = harness();
+    teacher(&mut h);
+    overlay(&mut h).palette_open = true;
+    overlay(&mut h).press_colour_safe_for_test();
+    h.run_steps(3);
+    assert!(h.state().ui.maths.colour_safe_pens);
+    assert!(overlay(&mut h).colour_safe());
+}
+
+/// The colour-blind-safe pens really are further apart for red-green colour-blind pupils than
+/// the usual red, blue and green.
+#[test]
+fn colour_safe_pens_stay_apart_for_red_green_colour_blindness() {
+    use crate::maths::teacher_overlay::{PEN_COLOURS, SAFE_PEN_COLOURS};
+    use deckcraft_model::colour_vision::{Vision, closest};
+    let rgb = |c: egui::Color32| deckcraft_color::Rgba::rgb(c.r(), c.g(), c.b());
+    let usual: Vec<_> = PEN_COLOURS.iter().take(3).map(|(_, c)| rgb(*c)).collect();
+    let safe: Vec<_> = SAFE_PEN_COLOURS.iter().take(3).map(|(_, c)| rgb(*c)).collect();
+    // Green-blind (deuteranopia, the commonest): red and green nearly meet; the safe pens do not.
+    let (d_safe, d_usual) = (closest(&safe, Vision::Deutan), closest(&usual, Vision::Deutan));
+    assert!(d_safe > 2.0 * d_usual, "deutan: {d_safe:.1} vs {d_usual:.1}");
+    // Red-blind: the usual pens hold up better, and the safe ones are still further apart.
+    let (p_safe, p_usual) = (closest(&safe, Vision::Protan), closest(&usual, Vision::Protan));
+    assert!(p_safe > p_usual && p_safe >= 30.0, "protan: {p_safe:.1} vs {p_usual:.1}");
+}
+
+/// Both settings are saved with the rest of the maths settings, off on a fresh install.
+#[test]
+fn projector_and_colour_safe_settings_are_saved() {
+    let fresh: crate::maths::app::MathsUi = serde_json::from_value(json!({})).unwrap();
+    assert!(!fresh.projector_contrast && !fresh.colour_safe_pens);
+    let on = crate::maths::app::MathsUi { projector_contrast: true, colour_safe_pens: true, ..Default::default() };
+    let v = serde_json::to_value(&on).unwrap();
+    assert_eq!((v["projectorContrast"].as_bool(), v["colourSafePens"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(serde_json::from_value::<crate::maths::app::MathsUi>(v).unwrap(), on);
 }

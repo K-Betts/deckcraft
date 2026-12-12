@@ -7,10 +7,13 @@
 #
 # From the Mac app's settings folder (~/Library/Application Support/DeckCraft, or the folder
 # given as a second argument) it builds in the curriculum, own questions, subject packs, Teacher
-# Mode tools and lesson templates (apps/deckcraft-web/build.rs reads only those). The exam
-# question library the Mac app uses (Insert > Question Library) goes beside the site in exam/,
-# behind the same password; DECKCRAFT_EXAM_LIBRARY=/path picks another library folder, and
-# DECKCRAFT_EXAM_LIBRARY=none leaves it out. Only counts are printed, never contents.
+# Mode tools and lesson templates (apps/deckcraft-web/build.rs reads only those).
+#
+# The Y11 revision hub's practice and exam questions are baked in as in the Mac app
+# (packaging/macos/hub-bank.sh: DECKCRAFT_HUB_BANK, by default the settings folder's hub/,
+# importing them first if needed; DECKCRAFT_HUB_BANK=none leaves them out). The exam questions'
+# pictures go beside the site in exam/derived/exam_crops/, behind the same password, fetched one
+# at a time as they are shown. They are the only exam questions. Only counts are printed.
 #
 # The site lands in ~/deckcraft-web/site on the server; the server picks it up at once.
 set -euo pipefail
@@ -23,40 +26,20 @@ settings=${2:-"$HOME/Library/Application Support/DeckCraft"}
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 out="$root/dist/web-private"
 
-# The exam question library: the folder chosen in the Mac app's Question Library.
-library=${DECKCRAFT_EXAM_LIBRARY:-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("examLibraryDir", ""))' "$settings/ui.json")}
-[ "$library" = none ] && library=""
-if [ -n "$library" ] && [ ! -d "$library/items/exam" ]; then
-    echo "the exam library $library has no items/exam folder; publishing without it" >&2
-    library=""
+# shellcheck source=../macos/hub-bank.sh
+. "$root/packaging/macos/hub-bank.sh"
+if [ -z "${DECKCRAFT_HUB_BANK:-}" ] && [ "$settings" != "$HOME/Library/Application Support/DeckCraft" ]; then
+    export DECKCRAFT_HUB_BANK="$settings/hub"
 fi
+HUB_ROOT="$root" hub_bank_setup
 
-exam=0
-[ -n "$library" ] && exam=1
-(cd "$root/apps/deckcraft-web" && DECKCRAFT_WEB_SCHOOL="$settings" DECKCRAFT_WEB_EXAM=$exam trunk build --release --dist "$out")
+(cd "$root/apps/deckcraft-web" && DECKCRAFT_WEB_SCHOOL="$settings" trunk build --release --dist "$out")
 
-if [ -n "$library" ]; then
-    # Same layout as the folder on the Mac: the questions in one file (one download), the
-    # pictures one file each (fetched as they are shown), and the list of picture names.
-    mkdir -p "$out/exam/items/exam" "$out/exam/derived/exam_crops"
-    python3 - "$library" "$out/exam" <<'PY'
-import glob, json, os, sys
-lib, dest = sys.argv[1], sys.argv[2]
-items = []
-for f in sorted(glob.glob(os.path.join(lib, "items/exam/*.json"))):
-    with open(f, encoding="utf-8") as fh:
-        items.extend(json.load(fh).get("items", []))
-with open(os.path.join(dest, "items/exam/library.json"), "w", encoding="utf-8") as fh:
-    json.dump({"items": items}, fh, ensure_ascii=False, separators=(",", ":"))
-crops = sorted(n for n in os.listdir(os.path.join(lib, "derived/exam_crops")) if n.lower().endswith(".png")) \
-    if os.path.isdir(os.path.join(lib, "derived/exam_crops")) else []
-with open(os.path.join(dest, "crops.json"), "w") as fh:
-    json.dump(crops, fh)
-print(f"exam question library: {len(items)} questions, {len(crops)} pictures")
-PY
-    if [ -d "$library/derived/exam_crops" ]; then
-        rsync -a --delete --include='*.png' --include='*.PNG' --exclude='*' "$library/derived/exam_crops/" "$out/exam/derived/exam_crops/"
-    fi
+crops="${DECKCRAFT_HUB_BANK:-}/exam/derived/exam_crops"
+if [ -n "${DECKCRAFT_HUB_BANK:-}" ] && [ -d "$crops" ]; then
+    mkdir -p "$out/exam/derived/exam_crops"
+    rsync -a --delete --include='*.png' --include='*.PNG' --exclude='*' "$crops/" "$out/exam/derived/exam_crops/"
+    echo "revision hub exam pictures: $(find "$out/exam/derived/exam_crops" -name '*.png' | wc -l | tr -d ' ')"
 fi
 
 # The staff question-bank page (/bank/): the built-in bank with one worked example each.
@@ -76,7 +59,7 @@ else:
 PY
 
 # Compressed copies for the server to send to browsers that accept gzip (most of the download).
-(cd "$out" && for f in *.wasm *.js index.html exam/items/exam/library.json; do if [ -f "$f" ]; then gzip -kf9 "$f"; fi; done)
+(cd "$out" && for f in *.wasm *.js index.html; do if [ -f "$f" ]; then gzip -kf9 "$f"; fi; done)
 
 if [ "$host" = --local ]; then
     echo "Built in $out (not published). Try it: python3 -m http.server 8765 --directory $out (then http://localhost:8765/)"

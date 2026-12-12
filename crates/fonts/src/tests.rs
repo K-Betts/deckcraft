@@ -111,6 +111,31 @@ fn concurrent_lookups_all_find_an_installed_family() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn catalog_rescan_discovers_new_families_and_retries_missing_styles() {
+    let dir = std::env::temp_dir().join(format!("deckcraft-fonts-rescan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    let isolated = FontDb::with_font_dirs(Vec::new());
+    assert!(!db.has_family("DeckCraft Legacy"));
+    let missing = db.face("DeckCraft Legacy", "Semibold");
+    std::fs::write(dir.join("regular.ttf"), include_bytes!("../tests/fixtures/legacy-regular.ttf")).unwrap();
+    db.load_system_fonts();
+    assert!(db.families().iter().any(|family| family == "DeckCraft Legacy"));
+    let regular = db.face("DeckCraft Legacy", "Semibold");
+    assert_ne!(regular.family, missing.family);
+    assert!(!isolated.has_family(&regular.family));
+    std::fs::write(dir.join("semibold.ttf"), include_bytes!("../tests/fixtures/legacy-semibold.ttf")).unwrap();
+    db.load_system_fonts();
+    let semibold = db.face("DeckCraft Legacy", "Semibold");
+    assert_eq!(semibold.family, regular.family);
+    assert!(semibold.weight > regular.weight);
+    assert_ne!(semibold.id(), regular.id());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn windows_family_names_find_their_faces() {
     // Documents name fonts by their Windows family ("Segoe UI Semibold"); the font's
@@ -420,7 +445,8 @@ fn the_font_scan_skips_fifos_folders_and_link_loops() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy-semibold.ttf"), dir.join("sub/real.ttf")).unwrap();
-    let fifo = std::process::Command::new("mkfifo").arg(dir.join("trap.ttf")).status().is_ok_and(|s| s.success());
+    // Hosts without mkfifo still exercise the other hostile directory entries.
+    let _ = std::process::Command::new("mkfifo").arg(dir.join("trap.ttf")).status();
     std::fs::create_dir(dir.join("folder.ttf")).unwrap();
     std::fs::write(dir.join("empty.otf"), b"").unwrap();
     std::os::unix::fs::symlink(&dir, dir.join("sub/loop")).unwrap();
@@ -428,11 +454,16 @@ fn the_font_scan_skips_fifos_folders_and_link_loops() {
     let scan_dir = dir.clone();
     std::thread::spawn(move || {
         let db = FontDb::with_font_dirs(vec![scan_dir]);
-        let _ = tx.send(db.load_system_fonts());
+        db.load_system_fonts();
+        // Bundled faces also belong to the catalogue, so its size cannot prove discovery.
+        let found = db.has_family("DeckCraft Legacy Semibold");
+        let face = db.face("DeckCraft Legacy Semibold", "Regular");
+        let drawable = face.covers('A') && !db.outline(&face, face.glyph_for('A')).elements().is_empty();
+        let _ = tx.send((found, drawable));
     });
-    let n = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("the font scan hung");
-    assert!(n >= 1, "the real font was found");
-    assert!(fifo || n >= 1);
+    let (found, drawable) = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("the font scan hung");
+    assert!(found, "the real font was found");
+    assert!(drawable, "the discovered face supplies a drawable glyph");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -450,4 +481,34 @@ fn the_embedded_stix_maths_font_has_the_maths_italic_letters() {
     let db = FontDb::with_font_dirs(vec![]);
     assert!(db.add_font(include_bytes!("../fonts/STIXTwoMath-Regular.otf").to_vec()) > 0);
     assert_ne!(db.face("STIX Two Math", "Regular").glyph_for('\u{1D465}'), 0);
+}
+
+/// Soak seed 42 (PR 24): pasting text with a maths-italic 𝑦 that no loaded face covers read
+/// every installed font file whole (1,883 on a Mac) to look at its character map, and memory
+/// grew by about 700 MiB. The search must read only the character maps of files that cannot
+/// cover the character, and load whole only a file that does.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_fallback_search_reads_only_the_files_that_cover_the_character() {
+    use std::sync::atomic::Ordering;
+    let dir = std::env::temp_dir().join(format!("deckcraft-fonts-covering-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Decoys that lack 𝑦, sorted before the face that has it.
+    for i in 0..6 {
+        std::fs::write(dir.join(format!("a-decoy-{i}.ttf")), epaint_default_fonts::HACK_REGULAR).unwrap();
+    }
+    std::fs::write(dir.join("z-maths.otf"), include_bytes!("../fonts/STIXTwoMath-Regular.otf")).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    let face = db.fallback_for('𝑦', u32::MAX);
+    let loads = db.covering_loads.load(Ordering::Relaxed);
+    // A character nothing covers reads no whole file at all.
+    db.covering_loads.store(0, Ordering::Relaxed);
+    let none = db.fallback_for('\u{10FFFD}', u32::MAX);
+    let miss_loads = db.covering_loads.load(Ordering::Relaxed);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(face.is_some_and(|f| f.covers('𝑦')), "the maths font is found");
+    assert_eq!(loads, 1, "only the covering file is read whole");
+    assert!(none.is_none());
+    assert_eq!(miss_loads, 0, "a miss reads no whole file");
 }

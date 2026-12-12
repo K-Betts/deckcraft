@@ -4,9 +4,9 @@
 use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
+use super::Dialog;
 use super::get_ready::{fresh_seed, question_bank};
 use crate::SlideApp;
-use crate::dialogs::Dialog;
 use crate::theme::Tokens;
 
 /// How many questions a new practice slide can start with.
@@ -27,6 +27,7 @@ pub(super) fn practice_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -
             d.fields.insert("mode".into(), "example".into());
         }
     });
+    ui.label(egui::RichText::new(app.question_source_line()).size(11.5).color(t.text_dim));
     ui.add_space(6.0);
 
     let skills = listing.as_ref().map(|b| b.skills()).unwrap_or_default();

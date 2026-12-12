@@ -5,7 +5,7 @@
 //! until the teacher turns on *Check for updates* in Preferences or presses *Check now*, and
 //! nothing is installed until they press *Update now*.
 
-use egui::{Color32, CornerRadius, Rect, RichText, Sense, Ui, pos2, vec2};
+use egui::{Color32, RichText, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::SlideApp;
@@ -40,6 +40,11 @@ pub trait UpdateBackend {
     fn poll(&mut self) -> bool;
 }
 
+/// Why a copy with the revision hub's questions built in does not update itself.
+pub const BAKED_NOTE: &str = "This copy of DeckCraft has the Y11 revision hub's questions built in. A published update has none of them, \
+     so it is not installed from here. To update, rebuild this copy on the Mac it was built on: packaging/macos/update-local.sh \
+     (or install-local.sh), which builds the questions in again.";
+
 impl SlideApp {
     pub fn update_state(&self) -> Option<UpdateState> {
         self.services.maths.updates.as_ref().map(|u| u.state())
@@ -57,10 +62,14 @@ impl SlideApp {
     }
 
     pub(crate) fn run_update(&mut self, id: &str) -> Result<Value, String> {
+        let baked = self.hub_baked();
         let Some(u) = self.services.maths.updates.as_mut() else { return Err("Updates are not available in this build".into()) };
         match id {
             "update.check" => u.check(),
             "update.install" => {
+                if baked {
+                    return Err(BAKED_NOTE.into());
+                }
                 if !matches!(u.state(), UpdateState::Available { .. }) {
                     return Err("there is no update to install; check first".into());
                 }
@@ -71,7 +80,6 @@ impl SlideApp {
                     return Err("save your work first: restarting closes DeckCraft".into());
                 }
                 u.restart()?;
-                self.quit_confirmed = true;
                 self.maths.pending_quit = true;
             }
             _ => return Err(format!("unknown update command {id}")),
@@ -84,7 +92,7 @@ impl SlideApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn check_updates_now(&mut self) -> Result<Value, String> {
         self.run_update("update.check")?;
-        self.dialog = Some(crate::dialogs::Dialog::new("update"));
+        self.maths.dialog = Some(crate::dialogs::maths::Dialog::new("update"));
         Ok(Value::Null)
     }
 }
@@ -129,13 +137,22 @@ pub fn dialog(app: &mut SlideApp, ui: &mut Ui) -> bool {
                     ui.label(notes.trim());
                 });
             }
-            ui.label(RichText::new("Your open presentations are not touched. You choose when to restart.").size(12.0).color(t.text_dim));
-            ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new("Update now").color(t.accent_text)).fill(t.accent).min_size(vec2(110.0, 30.0))).clicked() {
-                    let _ = app.run("update.install", json!({}));
-                }
-                close = ui.button("Later").clicked();
-            });
+            if app.hub_baked() {
+                // A published update has none of the school's questions: installing it would take them away.
+                ui.colored_label(Color32::from_rgb(200, 60, 60), BAKED_NOTE);
+                ui.horizontal(|ui| close = ui.button("Close").clicked());
+            } else {
+                ui.label(RichText::new("Your open presentations are not touched. You choose when to restart.").size(12.0).color(t.text_dim));
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new(RichText::new("Update now").color(t.accent_text)).fill(t.accent).min_size(vec2(110.0, 30.0)))
+                        .clicked()
+                    {
+                        let _ = app.run("update.install", json!({}));
+                    }
+                    close = ui.button("Later").clicked();
+                });
+            }
         }
         UpdateState::Installing => {
             ui.horizontal(|ui| {
@@ -173,23 +190,13 @@ pub fn dialog(app: &mut SlideApp, ui: &mut Ui) -> bool {
     close
 }
 
-/// A small pill in the status bar while an update is waiting. True if it was clicked.
-pub fn status_chip(app: &SlideApp, ui: &mut Ui, rect: Rect) -> bool {
-    let Some(label) = (match app.update_state() {
+/// What the status bar says when an update is waiting (a click opens the update dialog).
+pub fn status_label(app: &SlideApp) -> Option<&'static str> {
+    match app.update_state() {
         Some(UpdateState::Available { .. }) => Some("Update available"),
         Some(UpdateState::Installed) => Some("Restart to finish update"),
         _ => None,
-    }) else {
-        return false;
-    };
-    let t = Tokens::get(ui.ctx());
-    let w = 22.0 + ui.fonts_mut(|f| f.layout_no_wrap(label.into(), theme::font(12.0), t.text).size().x);
-    let r = Rect::from_center_size(pos2(rect.center().x - 40.0, rect.center().y), vec2(w, 18.0));
-    let resp = ui.interact(r, ui.scope_id().with("update_chip"), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    ui.painter().rect_filled(r, CornerRadius::same(9), if resp.hovered() { t.accent.gamma_multiply(0.85) } else { t.accent });
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, theme::font(12.0), t.accent_text);
-    resp.on_hover_text("A newer version of DeckCraft is ready").clicked()
+    }
 }
 
 /// The Home screen card. True if Update was chosen (the dialog opens).
@@ -204,7 +211,7 @@ pub fn home_card(app: &mut SlideApp, ui: &mut Ui) {
             .corner_radius(theme::radius::CONTROL)
             .min_size(vec2(0.0, 30.0));
         if ui.add(main).clicked() {
-            app.dialog = Some(crate::dialogs::Dialog::new("update"));
+            app.maths.dialog = Some(crate::dialogs::maths::Dialog::new("update"));
         }
     });
 }

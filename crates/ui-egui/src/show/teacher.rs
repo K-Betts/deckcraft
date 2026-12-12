@@ -1,7 +1,9 @@
 //! Teacher Mode in the slide show: the annotation overlay over the slide, which takes the pointer,
 //! the wheel and (for the calculator) the keyboard while it needs them.
 
-use super::{Pos2, Presentation, Rect, Show, SlideApp, Ui};
+use egui::Pos2;
+
+use super::{Presentation, Rect, Show, SlideApp, Ui};
 use crate::maths::teacher_overlay::{Action, TidyReady};
 
 /// Before the show reacts to the pointer: whether Teacher Mode's palette or tools take the
@@ -9,6 +11,7 @@ use crate::maths::teacher_overlay::{Action, TidyReady};
 pub(super) fn pointer(app: &SlideApp, show: &mut Show, pointer: Option<Pos2>) -> (bool, bool) {
     if let Some(t) = show.teacher.as_mut() {
         t.keep_on_advance = app.ui.maths.keep_annotations_on_advance;
+        t.set_colour_safe(app.ui.maths.colour_safe_pens);
     }
     let blocks = show.teacher.as_ref().is_some_and(|t| t.wants_pointer(pointer));
     let wheel = show.teacher.as_ref().is_some_and(|t| t.owns_wheel());
@@ -23,7 +26,8 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
     if !show.grid
         && let Some(mut t) = show.teacher.take()
     {
-        t.set_slide_height(slide.height());
+        t.start_on_slide(show.state.slide);
+        t.set_slide_rect(slide);
         t.tidy_ready = TidyReady::of(&app.maths.handwriting);
         let asked = t.ui(ui, full, now, &mut app.maths.tools, app.ui.maths.packs.contains(crate::maths::packs::MATHS));
         show.teacher = Some(t);
@@ -43,6 +47,12 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
                 }
                 Action::Exit => *keep = false,
                 Action::TrainHandwriting => app.set_handwriting_training(true),
+                Action::ColourSafe(on) => {
+                    let _ = app.run("show.teacherColourSafe", serde_json::json!({"on": on}));
+                    if let Some(t) = show.teacher.as_mut() {
+                        t.set_colour_safe(on);
+                    }
+                }
                 Action::TidyWriting => {
                     if let Some(t) = show.teacher.as_mut() {
                         t.tidy_writing(ui.ctx(), app.maths.handwriting.profile(), now);
@@ -56,9 +66,8 @@ pub(super) fn overlay(app: &mut SlideApp, show: &mut Show, ui: &mut Ui, full: Re
 /// The show is ending: put the overlay aside. Next time the slides come first, with the board's
 /// drawing kept for later.
 pub(super) fn stash_on_exit(app: &mut SlideApp, show: &mut Show) {
-    if let Some(mut t) = show.teacher.take() {
-        t.set_whiteboard(false);
-        app.maths.teacher_stash = Some(t);
+    if let Some(t) = show.teacher.take() {
+        app.put_teacher_away(t);
     }
 }
 

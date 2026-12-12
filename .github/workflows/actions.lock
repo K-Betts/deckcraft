@@ -15,6 +15,7 @@ workflows:
     '.github/workflows/mac-update.yml':
         - 'actions/checkout@v7.0.1'
         - 'swatinem/rust-cache@v2.9.2'
+    '.github/workflows/nightly-dispatch.yml': []
     '.github/workflows/nightly-macos.yml':
         - 'actions/checkout@v7.0.1'
         - 'step-security/harden-runner@v2.22.4'

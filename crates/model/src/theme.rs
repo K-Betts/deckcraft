@@ -1,5 +1,7 @@
 //! Themes: colour scheme, font scheme and format scheme (the fill/line/effect "style matrix").
 
+use std::sync::LazyLock;
+
 use deckcraft_color::{ColorScheme, ColorTransform, Rgba, SchemeSlot};
 use serde::{Deserialize, Serialize};
 
@@ -272,7 +274,43 @@ pub fn builtin_color_schemes() -> Vec<ColorScheme> {
         ["1B1B1B", "FFFFFF", "283618", "FEFAE0", "606C38", "DDA15E", "BC6C25", "283618", "8A9A5B", "4F772D", "606C38", "BC6C25"],
     ));
     v.push(scheme("Berry", ["1F0A1D", "FFFFFF", "4A1942", "F7E8F3", "893168", "C6426E", "EB6A8F", "4A1942", "7D7ABC", "56A3A6", "893168", "56A3A6"]));
+    v.extend(colour_safe_color_schemes());
     v
+}
+
+/// Colour schemes whose six accents stay distinct for pupils with colour blindness (red-green
+/// and blue-yellow), for Design ▸ Variants ▸ Colors. They are ordinary theme colours, so they
+/// save to `.pptx` like any other scheme.
+///
+/// * `Colour-Blind Safe`: the Okabe–Ito palette (blue, orange, bluish green, vermilion, reddish
+///   purple, sky blue); its yellow is left out because it cannot be read on white.
+/// * `Colour-Blind Safe Vibrant`: Paul Tol's "vibrant" palette, darker and stronger, for
+///   projectors.
+pub fn colour_safe_color_schemes() -> Vec<ColorScheme> {
+    vec![
+        scheme(
+            "Colour-Blind Safe",
+            ["000000", "FFFFFF", "0B2E4F", "EEF3F7", "0072B2", "E69F00", "009E73", "D55E00", "CC79A7", "56B4E9", "0072B2", "CC79A7"],
+        ),
+        scheme(
+            "Colour-Blind Safe Vibrant",
+            ["000000", "FFFFFF", "1B2A3A", "F2F2F2", "0077BB", "EE7733", "009988", "CC3311", "33BBEE", "EE3377", "0077BB", "EE3377"],
+        ),
+    ]
+}
+
+/// Whether `name` is one of the [`colour_safe_color_schemes`].
+pub fn is_colour_safe_scheme(name: &str) -> bool {
+    colour_safe_color_schemes().iter().any(|c| c.name.eq_ignore_ascii_case(name))
+}
+
+/// Whether `colors` has the six accents and the hyperlink colour of a built-in theme, one of its
+/// variants or a built-in colour scheme. Another deck's theme does not, whatever its name, and
+/// neither does a built-in scheme whose hyperlink colour was picked by someone else.
+pub(crate) fn has_builtin_accents(colors: &ColorScheme) -> bool {
+    static BUILT_IN: LazyLock<Vec<ColorScheme>> =
+        LazyLock::new(|| builtin_themes().iter().flat_map(theme_variants).chain(builtin_color_schemes()).collect());
+    BUILT_IN.iter().any(|b| b.colors.get(4..11) == colors.colors.get(4..11))
 }
 
 /// Named font pairs for Design ▸ Variants ▸ Fonts.
@@ -348,3 +386,7 @@ pub fn builtin_format_schemes() -> Vec<FormatScheme> {
 
     vec![default_format(), soft, crisp, lift, glow_scheme, plain]
 }
+
+#[cfg(test)]
+#[path = "theme_colour_safe_tests.rs"]
+mod colour_safe_tests;

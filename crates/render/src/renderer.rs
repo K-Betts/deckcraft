@@ -5,8 +5,13 @@ use super::opts::{RenderOpts, ShapeState, SlideFields};
 use super::raster::Image;
 use super::slide::{SlidePart, needs_filters, output_size};
 use super::stroke::{arrowheads, head_trims, stroke, trim_ends};
-use super::text_draw::{draw_layout_with, draw_text, line_bounds, preview_empty_bullets, prompt_body, text_transform, text_warp};
+use super::text_draw::{
+    desaturate_layout, draw_animated_layout, draw_text, line_bounds, preview_empty_bullets, prompt_body, text_transform, text_warp,
+};
 use super::*;
+
+/// How strongly crop mode shows the parts of a picture its crop cuts away.
+const CROP_GHOST_ALPHA: f64 = 0.4;
 
 pub struct Renderer {
     resources: Resources,
@@ -789,9 +794,20 @@ impl Renderer {
                 }
                 ctx.set_transform(m);
                 let bounds = Rect::new(0.0, 0.0, w, h);
-                ctx.push_clip_layer(outline);
                 let t = f.opts.gif_times.iter().find(|g| g.0 == s.id).map(|g| g.1);
                 let pf = paint::tiled_picture_per_point(pf, pt_xy);
+                if f.opts.crop_ghost == Some(s.id) && pf.crop.iter().any(|v| *v != 0.0) {
+                    // Crop mode: the whole picture, faded, under the cropped one (PowerPoint's look).
+                    let whole = crate::crop_dest(bounds, pf.crop);
+                    let ghost = deckcraft_model::style::PictureFill {
+                        crop: [0.0; 4],
+                        alpha: Some(pf.alpha.unwrap_or(1.0).clamp(0.0, 1.0) * CROP_GHOST_ALPHA),
+                        ..paint::resolved(rctx, &pf, None).into_owned()
+                    };
+                    paint::picture(ctx, f.pres, &ghost, whole, m, t);
+                    ctx.set_transform(m);
+                }
+                ctx.push_clip_layer(outline);
                 paint::picture(ctx, f.pres, &paint::resolved(rctx, &pf, None), bounds, m, t);
                 ctx.pop_layer();
             }
@@ -1092,6 +1108,7 @@ impl Renderer {
                 if editing {
                     preview_empty_bullets(&mut l);
                 }
+                desaturate_layout(&mut l, st, rctx);
                 let tm = text_transform(m, tr, l.rotation);
                 for b in l.lines.iter().filter_map(line_bounds) {
                     // Glyphs reach a little past their carets and line box (italics, swashes).
@@ -1100,7 +1117,7 @@ impl Renderer {
                 }
                 match text_warp(rctx, s, tr).filter(|_| l.rotation == 0.0) {
                     Some(w) => warp::draw(ctx, &l, tr, m, &st.paras, &w),
-                    None => draw_layout_with(ctx, &l, tr, m, &st.paras),
+                    None => draw_animated_layout(ctx, &l, tr, m, &st.paras, st.text_desaturation),
                 }
             } else if f.opts.edit && s.ph.is_some() {
                 let kind = s.ph_type().unwrap_or(PhType::Body);

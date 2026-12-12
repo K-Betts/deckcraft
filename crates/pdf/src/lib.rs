@@ -62,6 +62,17 @@ pub enum PageLayout {
     Handouts { per_page: u8 },
 }
 
+/// How colours print: PowerPoint's Print page offers Color and Grayscale.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColorMode {
+    #[default]
+    Color,
+    /// Every colour becomes its grey of the same brightness (as View ▸ Grayscale shows it), so a
+    /// black-and-white printer gets the shades the teacher saw.
+    Grayscale,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PdfOptions {
@@ -73,8 +84,11 @@ pub struct PdfOptions {
     pub include_hidden: bool,
     /// Invisible real-text layer (search, select, copy).
     pub text_layer: bool,
-    /// Thin frame around each slide (notes/handouts).
+    /// Thin frame around each slide (PowerPoint's Frame Slides): on every layout, full-page slides
+    /// included. Off by default; `file.export` turns it on for notes pages and handouts.
     pub frame_slides: bool,
+    /// Color or Grayscale.
+    pub color: ColorMode,
     /// Document title (defaults to the presentation title).
     pub title: Option<String>,
     /// Handout/notes page size in points (default US Letter portrait; see [`paper_size`]).
@@ -89,7 +103,8 @@ impl Default for PdfOptions {
             slides: None,
             include_hidden: false,
             text_layer: true,
-            frame_slides: true,
+            frame_slides: false,
+            color: ColorMode::Color,
             title: None,
             paper: (612.0, 792.0),
         }
@@ -494,6 +509,32 @@ impl Backdrops {
 /// Most pixels one slide raster may have; it is RGBA, and the backdrop and the content are two rasters.
 const MAX_RASTER_PIXELS: f64 = 64_000_000.0;
 
+/// Ruled-line spacing nearest 22 pt (about 8 mm) that divides a slide `height` points tall evenly,
+/// and how many lines that gives (at most [`MAX_NOTE_LINES`]); `None` when there is no room for one.
+pub(crate) fn note_line_spacing(height: f64) -> Option<(f64, usize)> {
+    if !height.is_finite() || height < 16.0 {
+        return None;
+    }
+    let count = (height / 22.0).round().clamp(1.0, MAX_NOTE_LINES as f64) as usize;
+    Some((height / count as f64, count))
+}
+
+/// Width of the Frame Slides hairline, in points.
+const FRAME_WIDTH: f64 = 0.5;
+
+/// The grey of the same brightness as `r, g, b` (the weights View ▸ Grayscale uses).
+fn luma(r: u8, g: u8, b: u8) -> u8 {
+    ((u32::from(r) * 77 + u32::from(g) * 150 + u32::from(b) * 29) >> 8) as u8
+}
+
+/// RGBA pixels (straight or premultiplied: the weights are linear) turned to their greys in place.
+pub(crate) fn grayscale(pixels: &mut [u8]) {
+    for px in pixels.as_chunks_mut::<4>().0 {
+        let y = luma(px[0], px[1], px[2]);
+        px[..3].fill(y);
+    }
+}
+
 /// Most ruled note lines one handout area gets (a letter page holds about 30).
 const MAX_NOTE_LINES: usize = 500;
 
@@ -528,7 +569,11 @@ impl Exporter<'_> {
         // shapes draw over it (#845).
         let mut back = deckcraft_render::render_slide_part(pres, i, deckcraft_render::SlidePart::Backdrop, &ropts);
         opaque(&mut back.pixels);
-        let front = deckcraft_render::render_slide_part(pres, i, deckcraft_render::SlidePart::Content, &ropts);
+        let mut front = deckcraft_render::render_slide_part(pres, i, deckcraft_render::SlidePart::Content, &ropts);
+        if self.opts.color == ColorMode::Grayscale {
+            grayscale(&mut back.pixels);
+            grayscale(&mut front.pixels);
+        }
         let (w, h) = (back.width, back.height);
         if w > 0
             && h > 0
@@ -548,13 +593,15 @@ impl Exporter<'_> {
             }
             s.pop();
         }
-        if self.opts.frame_slides && self.opts.layout != PageLayout::Slides {
+        if self.opts.frame_slides {
+            // A full-page slide fills its page, so its frame sits just inside the edge to be seen whole.
+            let b = if self.opts.layout == PageLayout::Slides { b.inset(-FRAME_WIDTH / 2.0) } else { b };
             let p = kurbo::Shape::to_path(&b, 0.1);
             if let Some(path) = to_path(&p) {
                 s.set_fill(None);
                 s.set_stroke(Some(krilla::paint::Stroke {
                     paint: krilla::color::rgb::Color::new(0x80, 0x80, 0x80).into(),
-                    width: 0.5,
+                    width: FRAME_WIDTH as f32,
                     ..Default::default()
                 }));
                 s.draw_path(&path);
@@ -588,22 +635,15 @@ impl Exporter<'_> {
                 continue;
             }
             let font = self.font(&run.face)?;
-            let n = run.glyphs.len();
-            let ranges = glyph_text_ranges(&text, run.chars, &run.cells, n);
             let (x0, y0) = (run.glyphs[0].1, run.glyphs[0].2);
-            let kg: Vec<KrillaGlyph> = run
-                .glyphs
-                .iter()
-                .enumerate()
-                .map(|(gi, g)| {
-                    let next = run.glyphs.get(gi + 1).map_or(g.1 + run.face.advance(g.0) * run.size / run.face.upem.max(1.0), |nx| nx.1);
-                    let range = ranges.get(gi).cloned().unwrap_or(text.len()..text.len());
-                    KrillaGlyph::new(GlyphId::new(g.0), ((next - g.1) / run.size) as f32, 0.0, ((g.2 - y0) / run.size) as f32, 0.0, range, None)
-                })
-                .collect();
+            let glyphs = text_layer_glyphs(run, &text, y0);
             s.push_transform(&tf(view * pt.transform * Affine::translate((x0, y0))));
             s.set_fill(Some(if visible {
-                let c = run.color;
+                let mut c = run.color;
+                if self.opts.color == ColorMode::Grayscale {
+                    let y = luma(c.r, c.g, c.b);
+                    (c.r, c.g, c.b) = (y, y, y);
+                }
                 Fill {
                     paint: krilla::color::rgb::Color::new(c.r, c.g, c.b).into(),
                     opacity: NormalizedF32::new((f64::from(c.a) / 255.0 * run.alpha) as f32).unwrap_or(NormalizedF32::ONE),
@@ -612,7 +652,7 @@ impl Exporter<'_> {
             } else {
                 grey(0, 0.0)
             }));
-            s.draw_glyphs(Point::from_xy(0.0, 0.0), &kg, font, &text, run.size as f32, false);
+            s.draw_glyphs(Point::from_xy(0.0, 0.0), &glyphs, font, &text, run.size as f32, false);
             s.set_fill(None);
             s.pop();
         }
@@ -699,22 +739,21 @@ impl Exporter<'_> {
         Ok(())
     }
 
-    /// Ruled lines for handwritten notes (3-per-page handouts).
+    /// Ruled lines for handwritten notes (3-per-page handouts): about 8 mm apart (narrow-ruled
+    /// exercise-book spacing), evenly spread so the last line is level with the slide's bottom edge.
     fn note_lines(&self, s: &mut Surface, r: Rect) {
-        // Counted, not stepped: at huge coordinates adding 22 leaves y unchanged, and a huge page
+        // Counted, not stepped: at huge coordinates adding a step leaves y unchanged, and a huge page
         // would want millions of rules.
-        let first = r.y0 + 18.0;
-        let count = ((r.y1 - first) / 22.0).floor() + 1.0;
-        if count.is_nan() || count < 1.0 {
+        let Some((step, count)) = note_line_spacing(r.height()) else {
             return;
-        }
+        };
         s.set_stroke(Some(krilla::paint::Stroke {
             paint: krilla::color::rgb::Color::new(0xB0, 0xB0, 0xB0).into(),
             width: 0.5,
             ..Default::default()
         }));
-        for i in 0..(count.min(MAX_NOTE_LINES as f64) as usize) {
-            let y = first + 22.0 * i as f64;
+        for i in 1..=count {
+            let y = r.y0 + step * i as f64;
             let mut p = kurbo::BezPath::new();
             p.move_to((r.x0, y));
             p.line_to((r.x1, y));
@@ -745,6 +784,21 @@ impl Exporter<'_> {
         s.set_fill(None);
         Ok(())
     }
+}
+
+fn text_layer_glyphs(run: &deckcraft_text::GlyphRun, text: &str, baseline: f64) -> Vec<KrillaGlyph> {
+    let ranges = glyph_text_ranges(text, run.chars, &run.cells, run.glyphs.len());
+    run.glyphs
+        .iter()
+        .enumerate()
+        .map(|(gi, g)| {
+            let next = run.glyphs.get(gi + 1).map_or(g.1 + run.face.advance(g.0) * run.size / run.face.upem.max(1.0), |nx| nx.1);
+            let range = ranges.get(gi).cloned().unwrap_or(text.len()..text.len());
+            // Layout y increases downward, while Krilla subtracts the offset from the baseline.
+            let y_offset = ((baseline - g.2) / run.size) as f32;
+            KrillaGlyph::new(GlyphId::new(g.0), ((next - g.1) / run.size) as f32, 0.0, y_offset, 0.0, range, None)
+        })
+        .collect()
 }
 
 /// Byte range in `text` (the run's characters `chars`) of each of `n` glyphs, for the ToUnicode map.

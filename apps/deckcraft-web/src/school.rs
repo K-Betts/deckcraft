@@ -1,6 +1,7 @@
 //! A school's own material, built into a private web build so the web app matches the Mac app
 //! without each teacher loading anything: the curriculum, own questions, subject packs, Teacher
-//! Mode tools and lesson templates, and (served beside the site) the exam question library.
+//! Mode tools and lesson templates, and the Y11 revision hub's questions (their exam pictures served
+//! beside the site).
 //!
 //! `packaging/web/deploy-private.sh` builds with `DECKCRAFT_WEB_SCHOOL` set to the Mac app's
 //! settings folder (see `build.rs`). That material is usually the school's own and may use a
@@ -19,18 +20,15 @@ const SCHOOL: &str = include_str!(concat!(env!("OUT_DIR"), "/school.json"));
 const TEMPLATES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/school_templates.rs"));
 /// Which published version this browser last took, by fingerprint.
 const SEEN_KEY: &str = "deckcraft.builtInSchool";
-/// Where the exam question library is on the site (as laid out by `deploy-private.sh`): the same
-/// layout as the library folder on the Mac, `items/exam/*.json` and `derived/exam_crops/*.png`.
-pub(crate) const EXAM_DIR: &str = "exam";
+/// Where the revision hub's exam pictures are on the site (put there by `deploy-private.sh`),
+/// fetched one at a time as they are shown.
+pub(crate) const EXAM_PICTURES: &str = "exam/derived/exam_crops";
 
 /// Give `app` the published material it has not taken yet, and the templates.
 pub fn apply(app: &mut SlideApp) {
     for (name, bytes) in TEMPLATES {
         web_files::provide(&format!("{}/{name}", deckcraft_engine::templates::WEB_DIR), bytes.to_vec());
     }
-    // A folder chosen on another computer means nothing here; the published library is set when
-    // it has arrived (`exam_library`).
-    app.ui.maths.exam_library_dir.clear();
     if SCHOOL.trim().is_empty() {
         return;
     }
@@ -38,6 +36,23 @@ pub fn apply(app: &mut SlideApp) {
         log::error!("the published school material is damaged; it was not used");
         return;
     };
+    // The revision hub's questions, when the site was published with them, as in the Mac app.
+    let text = |k: &str| value.get(k).and_then(serde_json::Value::as_str);
+    if text("hubBank").is_some() || text("hubExam").is_some() {
+        if text("hubExam").is_some() {
+            deckcraft_engine::web_files::fetch_on_demand(EXAM_PICTURES);
+        }
+        let hub = deckcraft_engine::hub_bank::from_parts(
+            text("hubBank"),
+            text("hubManifest"),
+            text("hubExam"),
+            deckcraft_engine::hub_bank::Pictures::Folder(EXAM_PICTURES.into()),
+        );
+        match hub {
+            Ok(hub) => app.use_baked_hub(hub),
+            Err(e) => log::error!("the published revision hub questions could not be used: {e}"),
+        }
+    }
     let id = published::fingerprint(SCHOOL);
     let store = crate::web::settings::storage();
     let seen = store.as_ref().and_then(|s| s.get_item(SEEN_KEY).ok().flatten());
@@ -45,11 +60,6 @@ pub fn apply(app: &mut SlideApp) {
     if let Some(s) = store {
         let _ = s.set_item(SEEN_KEY, &id);
     }
-}
-
-/// Whether this build was published with the exam question library beside it.
-pub fn exam_library() -> bool {
-    serde_json::from_str::<serde_json::Value>(SCHOOL).ok().and_then(|v| v.get("examLibrary").and_then(serde_json::Value::as_bool)).unwrap_or(false)
 }
 
 /// Whether this build carries the school's material, i.e. is the private site (which also serves

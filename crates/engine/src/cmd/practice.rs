@@ -66,7 +66,7 @@ impl State {
 }
 
 fn practice(s: &mut Session, p: &Value) -> Result<Value> {
-    let bank = bank_from(p, CMD)?;
+    let bank = bank_from(s, p, CMD)?;
     let seed = p.get("seed").and_then(Value::as_u64).unwrap_or(0);
     let reroll = bool_param(p, "reroll").unwrap_or(false);
     let more = match p.get("more") {
@@ -258,8 +258,9 @@ fn grid(n: usize) -> (usize, f64) {
     }
 }
 
-/// Draws the slide for `state` at index `at` and returns its index.
-fn draw_slide(s: &mut Session, state: &State, at: usize) -> Result<usize> {
+/// Draws the slide for `state` at index `at` and returns its index (also the answers slide,
+/// `maths_catalog`).
+pub(super) fn draw_slide(s: &mut Session, state: &State, at: usize) -> Result<usize> {
     s.execute("slide.new", &json!({"layout": "titleOnly", "title": &state.title, "at": at}))?;
     let index = s.doc()?.selection.slide;
     s.execute("slide.rename", &json!({"name": &state.title, "index": index}))?;

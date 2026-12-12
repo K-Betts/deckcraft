@@ -25,6 +25,8 @@ pub struct Pack {
     /// Stable id stored in `ui.json`.
     pub id: &'static str,
     pub label: &'static str,
+    /// The name of its switch in Preferences.
+    pub switch: &'static str,
     /// One line shown beside the switch.
     pub blurb: &'static str,
     pub slots: &'static [Slot],
@@ -35,6 +37,7 @@ pub const MATHS: &str = "maths";
 pub const PACKS: &[Pack] = &[Pack {
     id: MATHS,
     label: "Maths",
+    switch: "Maths tools",
     blurb: "Ruler, protractor, number line and other board tools in Teacher Mode; Get Ready starter slides.",
     slots: &[Slot::TeacherTools, Slot::NewSlideLayouts, Slot::Templates],
 }];

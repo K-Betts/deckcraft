@@ -205,7 +205,8 @@ fn behaviour_auto_reverses(c: &El) -> bool {
     !behaviours.is_empty() && behaviours.iter().all(|b| b.child("cTn").and_then(|t| t.bool("autoRev")).unwrap_or(false))
 }
 
-/// Volume, mute, Loop until Stopped, Hide While Not Playing and Play Full Screen live in the timing tree
+/// Volume, mute, Loop until Stopped, Hide While Not Playing, Play Full Screen, Rewind after Playing,
+/// Play Across Slides and Start Automatically live in the timing tree
 /// (`p:video`/`p:audio` > `p:cMediaNode`), not on the picture: copy them onto the target's `MediaClip`.
 pub fn media_settings(timing: &El, ctx: &IdCtx, shapes: &mut [Shape]) {
     let mut nodes = vec![];
@@ -230,6 +231,32 @@ pub fn media_settings(timing: &El, ctx: &IdCtx, shapes: &mut [Shape]) {
         }
         if node.bool("fullScrn") == Some(true) {
             clip.full_screen = true;
+        }
+        if cm.child("cTn").and_then(|c| c.attr("fill")) == Some("remove") {
+            clip.rewind = true;
+        }
+        if cm.u32("numSld").is_some_and(|n| n > 1) {
+            clip.play_across_slides = true;
+        }
+    }
+    // Start Automatically: a media node directly under the root whose own start is not left to a
+    // click (`delay="0"`, no event). Nodes nested in click or trigger sequences don't count.
+    let root = timing.path(&["tnLst", "par", "cTn"]);
+    let root_waits = root
+        .and_then(|r| r.path(&["stCondLst", "cond"]))
+        .is_some_and(|c| c.attr("evt").is_some() || c.attr("delay").map(str::trim).is_some_and(|d| d != "0"));
+    let Some(children) = root.filter(|_| !root_waits).and_then(|r| r.child("childTnLst")) else { return };
+    for node in children.elements().filter(|c| c.is("video") || c.is("audio")).take(10_000) {
+        let Some(cm) = node.child("cMediaNode") else { continue };
+        let starts_now = cm
+            .path(&["cTn", "stCondLst", "cond"])
+            .is_some_and(|c| c.attr("evt").is_none() && c.child("tgtEl").is_none() && c.attr("delay").map(str::trim) == Some("0"));
+        if !starts_now {
+            continue;
+        }
+        let Some(id) = cm.path(&["tgtEl", "spTgt"]).and_then(|t| t.u32("spid")).and_then(|f| ctx.lookup(f)) else { continue };
+        if let Some(ShapeKind::Media(clip)) = find_shape_mut(shapes, id).map(|s| &mut s.kind) {
+            clip.autoplay = true;
         }
     }
 }

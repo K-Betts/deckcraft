@@ -11,6 +11,15 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../common.sh"
 HERE="$ROOT/packaging/web"
 
+# The public site must never carry a school's material (apps/deckcraft-web/build.rs reads it only
+# from these variables; deploy-private.sh sets them for the private site).
+for var in DECKCRAFT_WEB_SCHOOL DECKCRAFT_WEB_CURRICULUM DECKCRAFT_HUB_BANK; do
+  if [[ -n "${!var:-}" ]]; then
+    echo "error: $var is set; that builds a private site. Unset it to package the public one." >&2
+    exit 1
+  fi
+done
+
 if [[ "${1:-}" != "--skip-build" ]]; then
   command -v trunk >/dev/null || { echo "error: trunk not found (cargo install trunk --locked)" >&2; exit 1; }
   (cd "$ROOT/apps/deckcraft-web" && trunk build --release)
@@ -18,6 +27,7 @@ fi
 
 SITE="$ROOT/dist/web"
 [[ -f "$SITE/index.html" ]] || { echo "error: $SITE/index.html missing; run without --skip-build" >&2; exit 1; }
+"$HERE/check-public.sh" "$SITE"
 # Paths must be relative so the site works under any prefix (public_url = "./" in Trunk.toml).
 if grep -Eq '(src|href)="/[^/]' "$SITE/index.html"; then
   echo "error: $SITE/index.html has root-absolute URLs; it would break when served from a sub-path" >&2
