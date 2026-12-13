@@ -161,3 +161,4 @@ directly without duplication.
 | CI / branch-per-task rules (CLAUDE.md, AGENTS.md) | All forks — copy the fork rules into each repo's CLAUDE.md at setup. |
 | wasm build and web phases (W1–W4) | **WordCraft and GridCraft** — the web architecture (eframe web target, relay, PWA) is the same for all three apps. Build it once in this fork and port the infrastructure. |
 | Equation editor (Phase 3) | **WordCraft** — teachers write worked examples in Word documents too; LaTeX input and step-by-step reveal are useful there. |
+| 2026-12-12 | **Demo branch merged into `main`** (PR 39, merge commit `e2c7ae4c`): everything from PRs 14–37, including the upstream catch-up and the maths edition on the new interface. PRs 14–25 show as merged; PR 38 (the overnight integration branch, for trying only) was closed. | `main` |
