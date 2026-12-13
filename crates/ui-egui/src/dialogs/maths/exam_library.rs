@@ -1,6 +1,6 @@
-//! Insert › Question Library: browse the Y11 revision hub's exam questions by strand and skill (or
-//! search them: "simultaneous equations"), narrow by tier, calculator and marks, and insert one on
-//! a slide.
+//! Insert › Exam Questions: browse the Y11 revision hub's exam questions by strand and skill (or
+//! search them: "simultaneous equations"), narrow by tier, calculator and marks, and insert the one
+//! chosen, or a random one of those matching.
 //!
 //! The questions are baked into a school's private build (see `deckcraft_engine::hub_bank`); a
 //! build without them (every public one) says so. Only the one question's picture goes into a deck,
@@ -147,13 +147,13 @@ fn combo(ui: &mut Ui, id: &str, any: &str, current: &mut Option<String>, choices
 
 pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     let t = Tokens::get(ui.ctx());
-    ui.set_min_width(940.0);
-    ui.set_min_height(580.0);
     let Some(hub) = app.hub_exam() else {
         ui.add_space(10.0);
         ui.label(NO_EXAM_QUESTIONS);
         return close_row(ui);
     };
+    ui.set_min_width(940.0);
+    ui.set_min_height(580.0);
     let mut state = std::mem::take(&mut app.maths.exam_lib);
     if !state.opened {
         state.opened = true;
@@ -217,10 +217,20 @@ pub(super) fn dialog(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         })
         .color(t.text_dim),
     );
+    let random = ui.add_enabled(
+        state.total > 0,
+        egui::Button::new(egui::RichText::new("Insert a random match").color(t.accent_text)).fill(t.accent).min_size(vec2(180.0, 30.0)),
+    );
     ui.separator();
 
     // The list.
     let mut insert: Option<String> = None;
+    if random.on_hover_text("One of the questions that match, on a new slide").clicked() {
+        // From every match, not only the ones listed.
+        let all = exam_library::search(&hub.exam, &state.query, usize::MAX);
+        let at = usize::try_from(super::get_ready_seed() % (all.len().max(1) as u64)).unwrap_or(0);
+        insert = all.get(at).and_then(|&i| hub.exam.get(i)).map(|item| item.id.clone());
+    }
     egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(380.0).show_rows(ui, ROW_H, shown, |ui, range| {
         for row in range {
             let Some(item) = hub.exam.get(state.results[row]).cloned() else { continue };

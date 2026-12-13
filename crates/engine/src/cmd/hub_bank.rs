@@ -3,8 +3,8 @@
 //!
 //! The app gives the baked questions to the session as it starts (`bank.hubLoad` with their text,
 //! or the host directly when the pictures are inside the app); `bank.source` says which questions
-//! are in use. Practice Questions and Get Ready use the hub's practice questions whenever they are
-//! not given a bank of their own; Exam Question and the Question Library use its exam questions,
+//! are in use. Practice Questions and Get Ready use the hub's practice questions, and no built-in
+//! ones, whenever they are not given a bank of their own; Exam Questions uses its exam questions,
 //! the only exam questions there are.
 
 use std::sync::Arc;

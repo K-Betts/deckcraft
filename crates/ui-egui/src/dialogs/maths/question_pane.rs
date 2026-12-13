@@ -94,7 +94,9 @@ pub(super) fn skills(app: &mut SlideApp) -> Vec<SetSkill> {
     {
         return list.clone();
     }
-    let list = question_bank(app).map(|b| question_set::set_skills(&b)).unwrap_or_default();
+    let mut list = question_bank(app).map(|b| question_set::set_skills(&b)).unwrap_or_default();
+    // Skills are listed by name, not in the order year groups meet them.
+    list.sort_by_cached_key(|k| k.name.to_lowercase());
     app.maths.qpane.skills = Some((fp, list.clone()));
     list
 }
@@ -265,8 +267,7 @@ fn skill_picker(app: &mut SlideApp, ui: &mut Ui, current: &str) -> Option<String
                 hint(ui, &t, "No skill matches. Try fewer words or every strand.");
             }
             for k in hits.iter().take(200) {
-                let label = if k.year.is_empty() { k.name.clone() } else { format!("{}  ({})", k.name, k.year) };
-                if ui.add(egui::Button::selectable(k.key == current, label).truncate()).on_hover_text(&k.key).clicked() {
+                if ui.add(egui::Button::selectable(k.key == current, &k.name).truncate()).on_hover_text(&k.key).clicked() {
                     picked = Some(k.key.clone());
                 }
             }
@@ -278,7 +279,7 @@ fn skill_picker(app: &mut SlideApp, ui: &mut Ui, current: &str) -> Option<String
 /// A new set on this skill (or, with `replace`, the current slide turned into one).
 fn new_set(app: &mut SlideApp, ui: &mut Ui, replace: Option<usize>) {
     let t = Tokens::get(ui.ctx());
-    heading(ui, "Question set");
+    heading(ui, "Practice questions");
     hint(ui, &t, "A slide of lettered questions on one skill. Reroll gives new numbers of the same kind.");
     let current = app.maths.qpane.skill.clone();
     if let Some(k) = skill_picker(app, ui, &current) {
@@ -303,7 +304,7 @@ fn new_set(app: &mut SlideApp, ui: &mut Ui, replace: Option<usize>) {
     ui.checkbox(&mut st.answers, "Answers slide after it");
     ui.add_space(4.0);
     let ready = chosen.is_some_and(|k| k.levels[usize::from(st.level).clamp(1, 4) - 1] > 0);
-    let label = if replace.is_some() { "Turn into a new set" } else { "Insert question set" };
+    let label = if replace.is_some() { "Turn into a new set" } else { "Insert practice questions" };
     let go = ui
         .add_enabled(ready, egui::Button::new(RichText::new(label).color(t.accent_text)).fill(t.accent).min_size(vec2(ui.available_width(), 32.0)))
         .clicked();
@@ -434,7 +435,7 @@ fn reroll_button(ui: &mut Ui, t: &Tokens, name: &str) -> Response {
 /// On a revision hub exam question slide: what it shows, and another question like it.
 fn exam_slide(app: &mut SlideApp, ui: &mut Ui, index: usize, tag: Option<ExamTag>) {
     let t = Tokens::get(ui.ctx());
-    heading(ui, "Exam question");
+    heading(ui, "Exam questions");
     match &tag {
         Some(tag) => {
             for (label, value) in [("Strand", &tag.strand), ("Skill", &tag.skill), ("Tier", &tag.tier)] {
@@ -465,7 +466,7 @@ fn exam_slide(app: &mut SlideApp, ui: &mut Ui, index: usize, tag: Option<ExamTag
 /// A new revision hub exam question slide, by strand, skill and tier.
 fn new_exam(app: &mut SlideApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    heading(ui, "Exam question");
+    heading(ui, "Exam questions");
     let Some(hub) = app.hub_exam() else {
         hint(ui, &t, NO_EXAM_QUESTIONS);
         return;

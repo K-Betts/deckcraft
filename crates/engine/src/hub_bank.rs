@@ -13,13 +13,14 @@
 //! practice questions and no exam questions. `packaging/web/check-public.sh` looks for the
 //! importer's format mark, `deckcraft-hub-bank/1`, which this code must therefore never contain.
 //!
-//! The hub's practice questions cover GCSE (Years 10 and 11); for any year group it has none for,
-//! the built-in questions stay in use ([`with_fallback`]), so Years 7 to 9 lose nothing. Its exam
-//! questions are the only exam questions DeckCraft has; they carry a strand and a skill, no year.
-//! Malformed entries are skipped and counted, never fatal.
+//! In a build that has them, the hub's questions are the only ones offered (the owner's decision,
+//! 2026-12-12): no built-in question is mixed in, so a year group the hub has none for (Years 7 to 9
+//! so far) has no questions. [`with_fallback`], which used to fill those years from the built-in
+//! bank, is kept but not used. Its exam questions are the only exam questions DeckCraft has; they
+//! carry a strand and a skill, no year. Malformed entries are skipped and counted, never fatal.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -65,7 +66,7 @@ impl Pictures {
 /// The revision hub's questions, ready to use.
 #[derive(Clone, Debug)]
 pub struct HubBank {
-    /// The hub's practice questions plus the built-in ones for year groups the hub does not cover.
+    /// The hub's practice questions, and no others.
     pub bank: Bank,
     /// Who the questions are from, e.g. “Y11 revision hub”.
     pub label: String,
@@ -75,7 +76,8 @@ pub struct HubBank {
     pub from_hub: usize,
     /// Entries left out because they were malformed, repeated or failed their own checks.
     pub skipped: usize,
-    /// Year groups whose practice questions still come from the built-in bank.
+    /// Year groups whose practice questions come from the built-in bank: none, since the hub's
+    /// questions are the only ones offered.
     pub fallback_years: Vec<String>,
     /// The hub's exam questions that can be used (checked, and with a picture when the pictures
     /// are in the app), by paper and question number.
@@ -186,16 +188,35 @@ fn template_year(t: &Template) -> String {
     Question { year: t.year.clone(), source: t.source.clone(), ..Question::default() }.year_group()
 }
 
+/// Questions are chosen by skill alone, so a skill the hub teaches in two places (Foundation and
+/// Higher) is one skill: later entries of the same topic and name take the first one's `source`,
+/// which is what names a skill (`Question::skill_key`). Their year is left as it was.
+fn one_entry_per_skill(bank: &mut Bank) {
+    let mut first: HashMap<(String, String), String> = HashMap::new();
+    let entries = bank
+        .templates
+        .iter_mut()
+        .map(|t| (&t.topic, &t.subtopic, &mut t.source))
+        .chain(bank.questions.iter_mut().map(|q| (&q.topic, &q.subtopic, &mut q.source)));
+    for (topic, subtopic, source) in entries {
+        if source.is_empty() || subtopic.trim().is_empty() {
+            continue;
+        }
+        let name = (topic.trim().to_lowercase(), subtopic.trim().to_lowercase());
+        source.clone_from(first.entry(name).or_insert_with(|| source.clone()));
+    }
+}
+
 /// The hub's questions from the importer's files' text: `bank` (`questions.json`), `manifest`
 /// (`manifest.json`) and `exam` (`exam/items/exam/hub.json`), any of which may be missing, and
-/// where the exam pictures are. The built-in bank fills the year groups the hub does not cover.
-/// Fails when there is nothing usable at all, or a file is not what it should be.
+/// where the exam pictures are. No built-in question is added. Fails when there is nothing usable at all, or a file is not what it should be.
 pub fn from_parts(bank: Option<&str>, manifest: Option<&str>, exam: Option<&str>, pictures: Pictures) -> Result<HubBank, String> {
-    let (hub, skipped) = match bank.filter(|t| !t.trim().is_empty()) {
+    let (mut hub, skipped) = match bank.filter(|t| !t.trim().is_empty()) {
         Some(text) => parse_lenient(text)?,
         None => (Bank { version: 1, note: String::new(), questions: vec![], templates: vec![] }, 0),
     };
     let from_hub = hub.questions.len() + hub.templates.len();
+    one_entry_per_skill(&mut hub);
     let mut items = match exam.filter(|t| !t.trim().is_empty()) {
         Some(text) => {
             if text.len() > MAX_BYTES {
@@ -216,8 +237,17 @@ pub fn from_parts(bank: Option<&str>, manifest: Option<&str>, exam: Option<&str>
     let m: Value = manifest.and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
     let field = |k: &str, max: usize| m.get(k).and_then(Value::as_str).map(|s| s.chars().take(max).collect::<String>()).unwrap_or_default();
     let label = Some(field("label", 60)).filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_LABEL.to_string());
-    let (bank, fallback_years) = if from_hub > 0 { with_fallback(hub, questions::starter()?) } else { (questions::starter()?, vec![]) };
-    Ok(HubBank { bank, label, imported_at: field("importedAt", 40), from_hub, skipped, fallback_years, exam: items, pictures, baked: false })
+    Ok(HubBank {
+        bank: hub,
+        label,
+        imported_at: field("importedAt", 40),
+        from_hub,
+        skipped,
+        fallback_years: vec![],
+        exam: items,
+        pictures,
+        baked: false,
+    })
 }
 
 #[cfg(test)]
@@ -253,6 +283,28 @@ mod tests {
             assert!(parse_lenient(text).is_err(), "{text}");
         }
         assert!(from_parts(Some(&bank(vec![])), None, None, Pictures::None).is_err());
+    }
+
+    #[test]
+    fn a_skill_taught_in_two_units_is_one_skill_and_keeps_its_years() {
+        let mut low = template("low", "Y10");
+        low["source"] = json!("Y10 Foundation Autumn B2 Made up · S1 Made up");
+        let mut high = template("high", "Y11");
+        high["source"] = json!("Y11 Higher Autumn B2 Made up · S1 Made up");
+        high["difficulty"] = json!(3);
+        let hub = from_parts(Some(&bank(vec![low, high])), None, None, Pictures::None).unwrap();
+        let skills = crate::cmd::question_set::set_skills(&hub.bank);
+        assert_eq!(skills.len(), 1, "{:?}", skills.iter().map(|s| &s.key).collect::<Vec<_>>());
+        assert_eq!(skills[0].levels, [0, 1, 1, 0]);
+        assert_eq!(hub.bank.templates.iter().map(|t| t.year.as_str()).collect::<Vec<_>>(), ["Y10", "Y11"]);
+    }
+
+    #[test]
+    fn a_build_with_the_hub_offers_no_built_in_question() {
+        let exam = json!({"schema": "maths-workspace.items/2", "items": []}).to_string();
+        let hub = from_parts(Some(&bank(vec![template("hub-1", "Y11")])), None, Some(&exam), Pictures::None).unwrap();
+        assert_eq!(hub.bank.templates.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["hub-1"]);
+        assert!(hub.bank.questions.is_empty() && hub.fallback_years.is_empty());
     }
 
     #[test]
@@ -299,7 +351,7 @@ mod tests {
         let hub = from_parts(None, None, Some(&exam_file()), Pictures::None).unwrap();
         assert_eq!(hub.from_hub, 0);
         assert_eq!(hub.exam.iter().map(|i| i.question).collect::<Vec<_>>(), vec![1, 2], "in paper order, the held-back one left out");
-        assert!(!hub.bank.templates.is_empty(), "the built-in practice questions stay in use");
+        assert!(hub.bank.templates.is_empty() && hub.bank.questions.is_empty(), "no built-in question stands in");
         let baked = from_parts(None, None, Some(&exam_file()), Pictures::Baked(only_q1)).unwrap();
         assert_eq!(baked.exam.len(), 1, "a baked question with no picture is left out");
         assert_eq!(baked.pictures.get("TEST-1H-Q1.png").unwrap().as_ref(), b"png");

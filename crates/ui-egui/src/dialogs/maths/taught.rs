@@ -590,7 +590,7 @@ fn card(ui: &mut Ui, d: &mut Dialog, bank: Option<&Bank>, all_skills: &[Skill], 
                         let alts = curriculum::alternatives(&bank.instantiate(seed), &skills, seed, &exclude, 5);
                         d.fields.insert(format!("alts{i}"), serde_json::to_string(&alts).unwrap_or_default());
                     }
-                    if ui.button("Change skill…").on_hover_text("Type a skill from any year group and use it for this question").clicked() {
+                    if ui.button("Change skill…").on_hover_text("Type any skill and use it for this question").clicked() {
                         d.fields.insert(format!("swap{i}"), String::new());
                     }
                     if ui.button("Edit").on_hover_text("Change the wording, the answer or the heading").clicked() {
@@ -638,7 +638,7 @@ fn skill_matches(s: &Skill, typed: &str) -> bool {
     })
 }
 
-/// Type-to-filter list of every skill (any year group) under card `i`, open after *Change
+/// Type-to-filter list of every skill under card `i`, open after *Change
 /// skill…*. Choosing one stores it as `pick{i}`, which makes a new question for that skill.
 fn skill_search(ui: &mut Ui, d: &mut Dialog, skills: &[Skill], i: usize) {
     let key = format!("swap{i}");
@@ -658,8 +658,7 @@ fn skill_search(ui: &mut Ui, d: &mut Dialog, skills: &[Skill], i: usize) {
     let found: Vec<&Skill> = skills.iter().filter(|s| skill_matches(s, &typed)).collect();
     egui::ScrollArea::vertical().max_height(150.0).id_salt(format!("gr-skills{i}")).show(ui, |ui| {
         for s in found.iter().take(60) {
-            let year = if s.year.is_empty() { s.topic.clone() } else { s.year.clone() };
-            let label = egui::RichText::new(format!("{}  ·  {year}", s.name)).size(12.5).color(INK);
+            let label = egui::RichText::new(format!("{}  ·  {}", s.name, s.topic)).size(12.5).color(INK);
             if ui.add(egui::Button::new(label).fill(egui::Color32::WHITE).wrap()).clicked() {
                 chosen = Some(s.key.clone());
             }

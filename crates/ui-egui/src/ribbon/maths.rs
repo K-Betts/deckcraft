@@ -13,7 +13,8 @@ use crate::SlideApp;
 use crate::icons::Icon;
 use crate::maths::packs;
 
-/// Insert: Get Ready Starter, Practice Questions, Exam Question, Question Library, Questions, Graph and Ask AI (Maths pack).
+/// Insert: Get Ready Starter, Practice Questions, Exam Questions, Number Line, Coordinate Grid,
+/// Graph and Ask AI (Maths pack).
 pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     if !app.pack_on(packs::MATHS) {
         return;
@@ -22,9 +23,9 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
     row.group(RibbonGroup::new("maths", "Maths", Icon::NewSlide.id().into()), |ui| {
         for (icon, label, id) in [
             (Icon::NewSlide, "Get Ready Starter", "getReady"),
-            (Icon::NewSlide, "Practice Questions", "practice"),
-            (Icon::NewSlide, "Exam Question", "examQuestion"),
-            (Icon::OpenFolder, "Question Library", "examLibrary"),
+            // Type or pick a skill; the Questions pane beside the slide rerolls and fine-tunes.
+            (Icon::NewSlide, "Practice Questions", crate::dialogs::maths::insert_questions::ID),
+            (Icon::OpenFolder, "Exam Questions", "examQuestion"),
             // Drawn as ordinary shapes; with one selected, these open on its settings.
             (Icon::Ruler, "Number Line", "numberLine"),
             (Icon::Gridlines, "Coordinate Grid", "coordinateGrid"),
@@ -35,13 +36,6 @@ pub(super) fn insert_group(app: &mut SlideApp, row: &mut RibbonRow<'_, '_>) {
                 .arrangement(Arrangement::Stacked)
                 .show(ui);
         }
-        // Questions: type a skill, choose how many, and the set goes in (the Questions pane
-        // beside a set fine-tunes it).
-        Button::command(CommandRef::with_params("app.dialog", json!({"id": crate::dialogs::maths::insert_questions::ID})))
-            .label("Questions")
-            .icon(Icon::NewSlide.id())
-            .arrangement(Arrangement::Stacked)
-            .show(ui);
         // Graph of a function: type y = f(x), choose the axes; also opens on a selected graph.
         Button::command(CommandRef::with_params("app.dialog", json!({"id": crate::dialogs::maths::function_graph::ID})))
             .label("Graph")

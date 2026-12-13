@@ -7,28 +7,16 @@ use super::{Dialog, buttons, check};
 use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
-/// The skill picker: search the small steps (by name, topic, keyword or year), narrow by year
-/// group, and choose the one skill a Get Ready question should practise.
+/// The skill picker: search the skills (by name, topic or keyword) and choose the one skill a
+/// Get Ready question should practise.
 pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     use deckcraft_engine::questions::LEVEL_NAMES;
     ui.set_min_width(780.0);
     let slot = d.params.get("slot").and_then(Value::as_u64).unwrap_or(0) as usize;
     let t = Tokens::get(ui.ctx());
-    let skills: Vec<_> = question_bank(app).map(|b| b.instantiate(0).skills()).unwrap_or_default();
-    let mut years: Vec<String> = vec![];
-    for s in &skills {
-        let y = if s.year.is_empty() { "General".to_string() } else { s.year.clone() };
-        if !years.contains(&y) {
-            years.push(y);
-        }
-    }
-    // The Practice Questions dialog opens the picker too, and gets its choices back with the skill.
-    let back_to = d.params.get("return").and_then(Value::as_str).filter(|r| *r == "practice").map(str::to_string);
-    let for_exam = back_to.is_some();
-    let title = match back_to.as_deref() {
-        Some(_) => "Choose the skill to practise".to_string(),
-        None => format!("Choose the skill for question {}", slot + 1),
-    };
+    let mut skills: Vec<_> = question_bank(app).map(|b| b.instantiate(0).skills()).unwrap_or_default();
+    skills.sort_by_cached_key(|s| s.name.to_lowercase());
+    let title = format!("Choose the skill for question {}", slot + 1);
     ui.label(egui::RichText::new(title).font(theme::bold(14.0)));
     let mut words = d.get("q", "");
     ui.horizontal(|ui| {
@@ -43,27 +31,7 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
         }
     });
     d.fields.insert("q".into(), words.clone());
-    let year = d.get("year", "");
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Year group:").size(12.0).color(t.text_dim));
-        if ui.selectable_label(year.is_empty(), "All").clicked() {
-            d.fields.insert("year".into(), String::new());
-        }
-        for y in &years {
-            if ui.selectable_label(&year == y, y).clicked() {
-                d.fields.insert("year".into(), y.clone());
-            }
-        }
-    });
-    let mut found: Vec<&deckcraft_engine::questions::Skill> = skills
-        .iter()
-        .filter(|s| match year.as_str() {
-            "" => true,
-            "General" => s.year.is_empty(),
-            y => s.year == y,
-        })
-        .filter(|s| words.trim().is_empty() || s.matches(&words))
-        .collect();
+    let mut found: Vec<&deckcraft_engine::questions::Skill> = skills.iter().filter(|s| words.trim().is_empty() || s.matches(&words)).collect();
     found.sort_by_key(|s| std::cmp::Reverse(s.relevance(&words)));
     ui.label(egui::RichText::new(format!("{} skill{}", found.len(), if found.len() == 1 { "" } else { "s" })).size(11.0).color(t.text_dim));
     let mut chosen: Option<String> = None;
@@ -73,14 +41,7 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new(&s.name).font(theme::bold(13.5)));
-                        let place = [
-                            if s.year.is_empty() { String::new() } else { format!("Year {}", s.year.trim_start_matches('Y')) },
-                            s.term.clone(),
-                            s.block.clone(),
-                            s.topic.clone(),
-                        ];
-                        let place: Vec<String> = place.into_iter().filter(|p| !p.is_empty()).collect();
-                        ui.label(egui::RichText::new(place.join("  ·  ")).size(11.5).color(t.text_dim));
+                        ui.label(egui::RichText::new(&s.topic).size(11.5).color(t.text_dim));
                         let counts: Vec<String> =
                             LEVEL_NAMES.iter().zip(s.counts).filter(|(_, n)| *n > 0).map(|(name, n)| format!("{name} {n}")).collect();
                         ui.label(egui::RichText::new(counts.join("   ")).size(11.0).color(t.text_dim));
@@ -98,7 +59,7 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
             ui.separator();
         }
         if found.len() > 80 {
-            ui.label(egui::RichText::new("There are more: add a word to the search or pick a year group.").size(11.0).color(t.text_dim));
+            ui.label(egui::RichText::new("There are more: add a word to the search.").size(11.0).color(t.text_dim));
         }
     });
     let mut back = false;
@@ -121,19 +82,6 @@ pub(super) fn choose_skill_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
         }
         if let Some(key) = chosen.filter(|k| !k.is_empty()) {
             d.fields.insert(format!("pick{slot}"), key);
-        }
-        return false;
-    }
-    if for_exam && (chosen.is_some() || back) {
-        let keep = d.params.get("keep").cloned().unwrap_or_default();
-        *d = Dialog::new(back_to.as_deref().unwrap_or("practice"));
-        if let Some(map) = keep.as_object() {
-            for (k, v) in map {
-                d.fields.insert(k.clone(), v.as_str().unwrap_or_default().to_string());
-            }
-        }
-        if let Some(key) = chosen {
-            d.fields.insert("skill".into(), key);
         }
         return false;
     }
@@ -572,9 +520,9 @@ pub(super) fn get_ready_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
     ui.set_min_width(760.0);
     // Two ways to fill the four cards: from what the class has just been taught (the curriculum
     // plans them), or each question chosen by hand. Until the teacher picks, a loaded curriculum
-    // means the first.
+    // means the first, except with the revision hub's questions, which are chosen by skill.
     let default_mode = match app.ui.maths.get_ready_mode.as_str() {
-        "" if app.ui.maths.curriculum.is_empty() => "choose",
+        "" if app.ui.maths.curriculum.is_empty() || app.session.hub_bank.is_some() => "choose",
         "" => "taught",
         m => m,
     }
@@ -658,7 +606,7 @@ pub(super) fn get_ready_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
             let level: u8 = d.get(&format!("level{i}"), "0").parse().unwrap_or(0);
             // The skill: a button that opens the picker, so a teacher chooses what the question is about.
             let label = match chosen {
-                Some(sk) => format!("{}  ·  {}", sk.name, if sk.year.is_empty() { sk.topic.clone() } else { sk.year.clone() }),
+                Some(sk) => format!("{}  ·  {}", sk.name, sk.topic),
                 None => "Any skill: choose one…".to_string(),
             };
             let button = egui::Button::new(egui::RichText::new(label).size(13.0)).min_size(vec2(300.0, 28.0)).truncate();

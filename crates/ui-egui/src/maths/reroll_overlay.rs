@@ -1,7 +1,8 @@
-//! The **Reroll** button on a question set slide: new questions and answers for the same skill,
-//! count and level, in one click, while editing and while presenting. DeckCraft draws it over
+//! The **Reroll** button on a question set or worked example slide: new questions and answers for
+//! the same skill, count and level, in one click, while editing and while presenting. DeckCraft draws it over
 //! the slide; it is not a shape, so it is never printed, saved or exported.
 
+use deckcraft_engine::cmd::practice::State;
 use deckcraft_engine::cmd::question_set::SetState;
 use egui::{Align2, Color32, Rect, Response, Sense, Stroke, Ui, vec2};
 use serde_json::json;
@@ -52,18 +53,25 @@ pub(crate) fn reroll(app: &mut SlideApp, index: usize) -> bool {
     crate::dialogs::maths::question_pane::with_bank(app, p).and_then(|p| app.run("questions.rerollAll", p)).is_ok()
 }
 
-/// While editing: the button on the current slide when it is a question set.
+/// The engine call for a practice or worked example slide: new numbers for the same question types.
+fn reroll_practice(app: &mut SlideApp, index: usize) -> bool {
+    let p = json!({"index": index, "reroll": true, "seed": crate::dialogs::maths::get_ready_seed()});
+    crate::dialogs::maths::question_pane::with_bank(app, p).and_then(|p| app.run("slide.practice", p)).is_ok()
+}
+
+/// While editing: the button on the current slide when it is a question set or a practice slide.
 pub(crate) fn editor(app: &mut SlideApp, ui: &mut Ui) {
     if app.show.is_some() || app.anim_preview_active() {
         return;
     }
-    let Some((index, is_set)) = app.session.active().map(|st| {
+    let Some((index, is_set, is_practice)) = app.session.active().map(|st| {
         let i = st.selection.slide;
-        (i, st.doc.slides.get(i).is_some_and(|sl| SetState::of(sl).is_some()))
+        let slide = st.doc.slides.get(i);
+        (i, slide.is_some_and(|sl| SetState::of(sl).is_some()), slide.is_some_and(|sl| State::of(sl).is_some()))
     }) else {
         return;
     };
-    let Some(slide) = app.slide_rect().filter(|_| is_set) else { return };
+    let Some(slide) = app.slide_rect().filter(|_| is_set || is_practice) else { return };
     let at = place(slide, 1.0);
     if !ui.clip_rect().contains_rect(at) {
         return;
@@ -72,6 +80,10 @@ pub(crate) fn editor(app: &mut SlideApp, ui: &mut Ui) {
     let (ink, fill) =
         if t.dark { (Color32::WHITE, Color32::from_rgb(0x2B, 0x5C, 0x8F)) } else { (Color32::WHITE, Color32::from_rgb(0x2F, 0x6F, 0xB0)) };
     if pill(ui, at, ink, fill).clicked() {
-        reroll(app, index);
+        if is_set {
+            reroll(app, index);
+        } else {
+            reroll_practice(app, index);
+        }
     }
 }

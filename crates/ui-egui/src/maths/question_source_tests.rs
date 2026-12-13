@@ -104,3 +104,14 @@ fn the_removed_import_commands_are_gone() {
         assert!(crate::app::catalog::UI_COMMANDS.iter().all(|c| c.id != id), "{id} is not listed");
     }
 }
+
+#[test]
+fn with_the_hub_get_ready_opens_on_choosing_by_skill_even_with_a_curriculum() {
+    let dir = pictures();
+    let mut h = harness(Some(&dir), "");
+    h.state_mut().ui.maths.curriculum = "{}".into();
+    h.state_mut().maths.dialog = Some(crate::dialogs::maths::Dialog::new("getReady"));
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("Set all to").is_some(), "Choose each question is open");
+    let _ = std::fs::remove_dir_all(&dir);
+}

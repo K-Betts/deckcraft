@@ -7,7 +7,22 @@ use deckcraft_engine::cmd::needs_arguments;
 
 /// UI commands the palette leaves out: run with `{}` they only report a setting. Interface
 /// Language is picked in Preferences…, which the palette lists.
-const PALETTE_HIDDEN: &[&str] = &["app.language"];
+/// The maths question commands are reached from the Insert tab's three entries (Get Ready
+/// Starter, Practice Questions, Exam Questions), so the palette does not list them as more.
+const PALETTE_HIDDEN: &[&str] = &[
+    "app.language",
+    "slide.practice",
+    "slide.examQuestion",
+    "slide.hubExamQuestion",
+    "questions.insertSet",
+    "questions.setOptions",
+    "questions.skills",
+    "questions.setInfo",
+    "maths.skills",
+    "maths.examSkills",
+    "bank.source",
+    "bank.hubLoad",
+];
 
 /// A palette entry shown in the interface language and found by that label or the English one.
 fn entry(id: &'static str, label: &'static str) -> HelpEntry {
@@ -23,7 +38,9 @@ pub(crate) fn palette_entries(session: &crate::Session) -> Vec<HelpEntry> {
     session
         .commands()
         .into_iter()
-        .filter(|row| row.enabled && !needs_arguments(row.params) && !UI_COMMANDS.iter().any(|ui| ui.label == row.label))
+        .filter(|row| {
+            row.enabled && !needs_arguments(row.params) && !PALETTE_HIDDEN.contains(&row.id) && !UI_COMMANDS.iter().any(|ui| ui.label == row.label)
+        })
         .map(|row| entry(row.id, row.label).with_path(row.menu.iter().map(|segment| crate::i18n::t(segment))))
         .chain(UI_COMMANDS.iter().filter(|row| !needs_arguments(row.params) && !PALETTE_HIDDEN.contains(&row.id)).map(|row| entry(row.id, row.label)))
         .collect()
@@ -32,6 +49,14 @@ pub(crate) fn palette_entries(session: &crate::Session) -> Vec<HelpEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_maths_question_commands_are_not_extra_entries() {
+        let entries = palette_entries(&deckcraft_engine::Session::with_new());
+        for id in super::PALETTE_HIDDEN.iter().filter(|id| !id.starts_with("app.")) {
+            assert!(!entries.iter().any(|entry| entry.command().id == *id), "{id}");
+        }
+    }
 
     #[test]
     fn palette_has_one_export_entry_that_opens_the_dialog() {
@@ -52,7 +77,7 @@ mod tests {
         }
         for row in session.commands() {
             let listed = entries.iter().any(|entry| entry.command().id == row.id);
-            if needs_arguments(row.params) || !row.enabled || UI_COMMANDS.iter().any(|ui| ui.label == row.label) {
+            if needs_arguments(row.params) || !row.enabled || PALETTE_HIDDEN.contains(&row.id) || UI_COMMANDS.iter().any(|ui| ui.label == row.label) {
                 assert!(!listed, "{}", row.id);
             }
         }
